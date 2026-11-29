@@ -28,6 +28,8 @@ export function ThemeProvider({ children }) {
           return;
         }
 
+        console.log("@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@");
+        console.log(user);
         const profile = await getUserProfileByFirebaseUid(user.uid);
         if (!profile?.id) {
           throw new Error("Your profile does not have a database user ID.");
@@ -56,7 +58,9 @@ export function ThemeProvider({ children }) {
 
     try {
       if (!backendUserId) {
-        throw new Error("Unable to update theme before the user profile loads.");
+        throw new Error(
+          "Unable to update theme before the user profile loads.",
+        );
       }
 
       await updateUserSettings({ user_id: backendUserId, darkmode });

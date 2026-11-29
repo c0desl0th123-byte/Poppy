@@ -1086,6 +1086,7 @@ export async function createUserProfile(userProfile) {
 
 export async function getUserProfileByFirebaseUid(firebaseUid) {
   try {
+    console.log(BACKEND_URL);
     const response = await axios.get(
       `${BACKEND_URL}/users/firebase/${encodeURIComponent(firebaseUid)}`,
     );
@@ -1141,4 +1142,51 @@ export async function recordLoginStreak(firebaseUid) {
 
     throw error;
   }
+}
+
+async function requestAccountDeletionApi(firebaseUser, method) {
+  if (!firebaseUser || typeof firebaseUser.getIdToken !== "function") {
+    throw new Error("You must be signed in to manage account deletion.");
+  }
+
+  try {
+    const idToken = await firebaseUser.getIdToken();
+    const response = await axios.request({
+      method,
+      url: `${BACKEND_URL}/users/me/deletion-request`,
+      headers: { Authorization: `Bearer ${idToken}` },
+      data: method === "POST" ? {} : undefined,
+    });
+    return response.data;
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      const status = error.response?.status;
+      const message =
+        status === 401
+          ? "Your sign-in has expired. Sign in again and retry."
+          : status === 404
+            ? "There is no scheduled account deletion to cancel."
+            : status === 409
+              ? "The account deletion has started and can no longer be canceled."
+              : status
+                ? `Failed to update account deletion (HTTP ${status}).`
+                : "Unable to connect to the account server.";
+
+      throw new Error(message, { cause: error });
+    }
+
+    throw error;
+  }
+}
+
+export async function getAccountDeletionStatus(firebaseUser) {
+  return requestAccountDeletionApi(firebaseUser, "GET");
+}
+
+export async function requestAccountDeletion(firebaseUser) {
+  return requestAccountDeletionApi(firebaseUser, "POST");
+}
+
+export async function cancelAccountDeletion(firebaseUser) {
+  return requestAccountDeletionApi(firebaseUser, "DELETE");
 }

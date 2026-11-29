@@ -1,5 +1,8 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useEffect, useState } from "react";
 import {
+  ActivityIndicator,
+  Alert,
   ImageBackground,
   SafeAreaView,
   ScrollView,
@@ -8,13 +11,115 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import {
+  cancelAccountDeletion,
+  getAccountDeletionStatus,
+  requestAccountDeletion,
+} from "../util/http";
+import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../theme/ThemeContext";
 
 export default function DeleteAccountScreen({ navigation }) {
   const { theme, isDarkMode } = useTheme();
+  const { user } = useAuth();
+  const [deletionRequest, setDeletionRequest] = useState(null);
+  const [isLoadingStatus, setIsLoadingStatus] = useState(true);
+  const [isWorking, setIsWorking] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
   const cardColor = isDarkMode ? "#1F2937" : "#FFF4E6";
   const textColor = isDarkMode ? "#FFFFFF" : "#000000";
   const mutedColor = isDarkMode ? "#CBD5E1" : "#6B5B45";
+
+  useEffect(() => {
+    let isActive = true;
+
+    if (!user) {
+      setDeletionRequest(null);
+      setIsLoadingStatus(false);
+      return () => {
+        isActive = false;
+      };
+    }
+
+    setIsLoadingStatus(true);
+    getAccountDeletionStatus(user)
+      .then((status) => {
+        if (isActive) setDeletionRequest(status);
+      })
+      .catch((error) => {
+        if (isActive) setErrorMessage(error.message);
+      })
+      .finally(() => {
+        if (isActive) setIsLoadingStatus(false);
+      });
+
+    return () => {
+      isActive = false;
+    };
+  }, [user]);
+
+  async function submitDeletionRequest() {
+    setIsWorking(true);
+    setErrorMessage("");
+    try {
+      setDeletionRequest(await requestAccountDeletion(user));
+    } catch (error) {
+      setErrorMessage(error.message);
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  async function cancelDeletionRequest() {
+    setIsWorking(true);
+    setErrorMessage("");
+    try {
+      await cancelAccountDeletion(user);
+      setDeletionRequest({ scheduled: false });
+    } catch (error) {
+      setErrorMessage(error.message);
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  function confirmDeletionRequest() {
+    Alert.alert(
+      "Schedule account deletion?",
+      "Your account and associated data will be permanently deleted 7 days after you submit this request. You can continue using your account and cancel during that period.",
+      [
+        { text: "Keep Account", style: "cancel" },
+        {
+          text: "Schedule Deletion",
+          style: "destructive",
+          onPress: () => {
+            void submitDeletionRequest();
+          },
+        },
+      ],
+    );
+  }
+
+  function confirmCancelDeletion() {
+    Alert.alert(
+      "Cancel deletion request?",
+      "Your account will remain active and will not be deleted.",
+      [
+        { text: "Keep Request", style: "cancel" },
+        {
+          text: "Cancel Deletion",
+          onPress: () => {
+            void cancelDeletionRequest();
+          },
+        },
+      ],
+    );
+  }
+
+  const scheduledFor = deletionRequest?.scheduledFor
+    ? new Date(deletionRequest.scheduledFor).toLocaleString()
+    : null;
+  const canCancel = deletionRequest?.status === "PENDING";
 
   return (
     <ImageBackground
@@ -52,19 +157,88 @@ export default function DeleteAccountScreen({ navigation }) {
               Before you delete your account
             </Text>
             <Text style={[styles.body, { color: mutedColor }]}>
-              Once account deletion is available, your account will not be
-              deleted until 7 days after you submit a deletion request. You
-              can continue using your account and cancel the request during
-              that period.
+              After you submit a request, your account and associated data will
+              be permanently deleted 7 days later. You can continue using your
+              account and cancel the request during that period.
             </Text>
             <Text style={[styles.body, { color: mutedColor }]}>
               Deleting your account will not cancel an Apple subscription.
               Manage your subscription separately to avoid future charges.
             </Text>
-            <Text style={[styles.notice, { color: textColor }]}>
-              Account deletion is not available yet. This screen does not
-              submit a request or schedule your account for deletion.
+          </View>
+          {deletionRequest?.scheduled && (
+            <View style={[styles.statusCard, { backgroundColor: cardColor }]}>
+              <Text style={[styles.heading, { color: textColor }]}>
+                {canCancel ? "Deletion scheduled" : "Deletion in progress"}
+              </Text>
+              <Text style={[styles.body, { color: mutedColor }]}>
+                {scheduledFor
+                  ? `Your account is scheduled for deletion after ${scheduledFor}.`
+                  : "Your account is scheduled for permanent deletion."}
+              </Text>
+            </View>
+          )}
+          {errorMessage ? (
+            <Text style={[styles.error, { color: theme.colors.danger }]}>
+              {errorMessage}
             </Text>
+          ) : null}
+          {isLoadingStatus ? (
+            <ActivityIndicator
+              accessibilityLabel="Loading deletion request status"
+              color={theme.colors.text}
+              style={styles.loading}
+            />
+          ) : null}
+          <View>
+            {!deletionRequest?.scheduled && (
+              <TouchableOpacity
+                style={[
+                  styles.startButton,
+                  (isLoadingStatus || isWorking || !user) && styles.disabledButton,
+                ]}
+                onPress={confirmDeletionRequest}
+                disabled={isLoadingStatus || isWorking || !user}
+                accessibilityRole="button"
+              >
+                {isWorking ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={[styles.startButtonText, { color: "#FFFFFF" }]}>
+                    Delete Account
+                  </Text>
+                )}
+              </TouchableOpacity>
+            )}
+            {deletionRequest?.scheduled && canCancel && (
+              <TouchableOpacity
+                style={[
+                  styles.startButton,
+                  (isWorking || !user) && styles.disabledButton,
+                ]}
+                onPress={confirmCancelDeletion}
+                disabled={isWorking || !user}
+                accessibilityRole="button"
+              >
+                {isWorking ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={[styles.startButtonText, { color: "#FFFFFF" }]}>
+                    Cancel Deletion Request
+                  </Text>
+                )}
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              style={styles.startButton}
+              onPress={() => {
+                // Handle account deletion request
+              }}
+            >
+              <Text style={[styles.startButtonText, { color: "#FFFFFF" }]}>
+                Cancel Subscription
+              </Text>
+            </TouchableOpacity>
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -105,6 +279,11 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 20,
   },
+  statusCard: {
+    borderRadius: 16,
+    padding: 20,
+    marginTop: 16,
+  },
   heading: {
     marginTop: 12,
     fontSize: 20,
@@ -120,5 +299,29 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: "700",
     lineHeight: 22,
+  },
+  error: {
+    marginTop: 16,
+    fontSize: 15,
+    lineHeight: 22,
+  },
+  loading: {
+    marginTop: 16,
+  },
+  startButton: {
+    minHeight: 56,
+    marginTop: 16,
+    borderRadius: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "red",
+  },
+  disabledButton: {
+    opacity: 0.6,
+  },
+  startButtonText: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#FFFFFF",
   },
 });

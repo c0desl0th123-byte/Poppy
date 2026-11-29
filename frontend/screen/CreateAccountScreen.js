@@ -29,6 +29,7 @@ import GoogleSignInButton, {
   hasGoogleConfiguration,
 } from "../components/GoogleSignInButton";
 import FacebookSignInButton from "../components/FacebookSignInButton";
+import PrivacyPolicyLink from "../components/PrivacyPolicyLink";
 import friendlyAuthError from "../util/friendlyAuthError";
 import { createUserProfile, createUserSettings } from "../util/http";
 
@@ -911,6 +912,10 @@ export default function CreateAccountScreen({ navigation, route }) {
                     {errorMessage}
                   </Text>
                 ) : null}
+                <PrivacyPolicyLink
+                  color={theme.colors.textSecondary}
+                  style={{ marginTop: 16 }}
+                />
               </Animated.View>
             </View>
           </ScrollView>

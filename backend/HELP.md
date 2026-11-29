@@ -1,5 +1,23 @@
 # Getting Started
 
+### Scheduled account deletion
+
+The authenticated deletion endpoints are `GET`, `POST`, and `DELETE
+/api/users/me/deletion-request`. A POST schedules permanent deletion seven days
+from the server timestamp; DELETE cancels a request before processing begins.
+The backend retries due deletions after failures. The cleanup removes account
+rows from PostgreSQL, the Firebase Auth user, and the Firestore `users/{uid}`
+document. Shared passage content and global quote data are not account-owned
+and are retained.
+
+Configure `FIREBASE_PROJECT_ID` and Firebase Admin Application Default
+Credentials for the backend. For local development, set
+`GOOGLE_APPLICATION_CREDENTIALS` to a service-account JSON file kept outside
+the repository. In production, use the hosting platform's workload identity or
+secret manager. Never bundle Admin credentials in the mobile app or commit
+them to source control. The worker must run continuously for scheduled
+deletions to be completed.
+
 ### Recent history
 
 Run `sql-scripts/create_recent_history.sql` on the existing PostgreSQL database.

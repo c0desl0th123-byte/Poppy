@@ -21,6 +21,7 @@ import { useAuth } from "../context/AuthContext";
 import { usePodcastPlayback } from "../components/PodcastPlaybackContext";
 import { useTheme } from "../theme/ThemeContext";
 import { getProfilePictureSource } from "../util/profilePictures";
+import { openPrivacyPolicy } from "../util/privacyPolicy";
 
 export default function SettingsScreen({ navigation, route }) {
   const { theme, isDarkMode, backendUserId, setDarkMode } = useTheme();
@@ -289,6 +290,12 @@ export default function SettingsScreen({ navigation, route }) {
             <SettingRow iconName="bell-outline" label="Notifications" />
             <View style={styles.divider} />
             <SettingRow iconName="shield-lock-outline" label="Data & Privacy" />
+            <View style={styles.divider} />
+            <SettingRow
+              iconName="file-document-outline"
+              label="Privacy Policy"
+              onPress={openPrivacyPolicy}
+            />
             <View style={styles.divider} />
             <SettingRow
               iconName="help-circle-outline"

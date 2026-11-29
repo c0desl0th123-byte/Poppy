@@ -107,7 +107,7 @@ const styles = StyleSheet.create({
     paddingBottom: 28,
   },
   title: {
-    color: "#36363B",
+    color: "#ffffff",
     fontSize: 32,
     lineHeight: 40,
     fontWeight: "800",
@@ -116,7 +116,7 @@ const styles = StyleSheet.create({
   subtitle: {
     maxWidth: 350,
     marginTop: 36,
-    color: "#3F3F44",
+    color: "#ffffff",
     fontSize: 22,
     lineHeight: 30,
     textAlign: "center",
@@ -132,13 +132,12 @@ const styles = StyleSheet.create({
   sparkleTwo: { position: "absolute", top: "34%", left: "64%" },
   actions: { width: "100%", gap: 18 },
   primaryButton: {
-    minHeight: 64,
+    height: 64,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 32,
     backgroundColor: "#1677F2",
     borderBottomWidth: 4,
-    borderBottomColor: "#D5D5D5",
   },
   primaryButtonText: {
     color: "#FFFFFF",
@@ -146,13 +145,12 @@ const styles = StyleSheet.create({
     fontWeight: "400",
   },
   secondaryButton: {
-    minHeight: 46,
+    height: 64,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 32,
     backgroundColor: "#FFF9F9",
     borderBottomWidth: 3,
-    borderBottomColor: "#D5D5D5",
   },
   secondaryButtonText: {
     color: "#36363B",

@@ -1,5 +1,10 @@
 import { useState } from "react";
-import { StyleSheet, Text, TouchableOpacity } from "react-native";
+import {
+  ActivityIndicator,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+} from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import * as Google from "expo-auth-session/providers/google";
 import * as WebBrowser from "expo-web-browser";
@@ -16,15 +21,17 @@ const googleClientIds = {
 
 export const hasGoogleConfiguration = Boolean(
   googleClientIds.iosClientId &&
-  googleClientIds.androidClientId &&
-  googleClientIds.webClientId,
+    googleClientIds.androidClientId &&
+    googleClientIds.webClientId,
 );
 
 export default function GoogleSignInButton({
   disabled,
+  busy,
   containerStyle,
   textStyle,
   iconStyle,
+  icon,
   onStart,
   onFinish,
   onError,
@@ -63,15 +70,23 @@ export default function GoogleSignInButton({
       accessibilityRole="button"
       accessibilityLabel="Continue with Google"
     >
-      <MaterialCommunityIcons
-        name="google"
-        size={26}
-        color="#4285F4"
-        style={iconStyle}
-      />
-      <Text style={[styles.providerButtonText, textStyle]}>
-        Continue with Google
-      </Text>
+      {busy ? (
+        <ActivityIndicator color="#FFFFFF" />
+      ) : (
+        <>
+          {icon || (
+            <MaterialCommunityIcons
+              name="google"
+              size={26}
+              color="#4285F4"
+              style={iconStyle}
+            />
+          )}
+          <Text style={[styles.providerButtonText, textStyle]}>
+            Continue with Google
+          </Text>
+        </>
+      )}
     </TouchableOpacity>
   );
 }

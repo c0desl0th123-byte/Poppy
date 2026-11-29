@@ -4,6 +4,7 @@
     "slug": "RNCourse",
     "version": "1.0.0",
     "orientation": "portrait",
+    "scheme": "fb1119319531008520",
     "ios": {
       "bundleIdentifier": "com.funread.poppy",
       "supportsTablet": true,
@@ -16,6 +17,7 @@
         "android.permission.RECORD_AUDIO"
       ]
     },
+    
     "updates": {
       "fallbackToCacheTimeout": 0
     },

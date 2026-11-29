@@ -300,17 +300,12 @@ export default function HomeScreen({ navigation, route }) {
 
     async function loadUserData() {
       try {
-        console.log("******************************");
         const profile = await getUserProfileByFirebaseUid(user.uid);
-        console.log("%%%%%%%%%%%%%%%%%%%%%%%%%%%%%");
-        console.log(profile);
 
         if (!active) return;
         if (!profile?.id) {
           throw new Error("Your profile does not have a database user ID.");
         }
-        console.log("%%%%%%%%%%%%%%%%%%%%%%%%%%%%%");
-        console.log(profile);
         setProfile({ uid: user.uid, data: profile });
         profileIdRef.current = profile.id;
         fetchSettingsAndHomeData(profile.id);

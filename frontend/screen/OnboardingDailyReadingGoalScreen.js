@@ -106,20 +106,12 @@ export default function OnboardingDailyReadingGoalScreen({
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ImageBackground
-        source={require("../assets/images/masot/backgroundimagequestion.png")}
-        style={styles.backgroundImage}
-        resizeMode="cover"
-        accessible={false}
-      />
       <View style={styles.screen}>
         <View style={styles.topBar}>
           <Animated.View style={{ transform: [{ scale: backPressScale }] }}>
             <TouchableOpacity
               style={styles.backButton}
               onPress={goBack}
-              onPressIn={animateBackPressIn}
-              onPressOut={animateBackPressOut}
               accessibilityRole="button"
               accessibilityLabel="Back to native language"
             >
@@ -131,7 +123,7 @@ export default function OnboardingDailyReadingGoalScreen({
             </TouchableOpacity>
           </Animated.View>
           <View
-            style={[styles.progressTrack, { backgroundColor: "#DDD4C4" }]}
+            style={styles.progressTrack}
             accessibilityRole="progressbar"
             accessibilityLabel="Onboarding step 3 of 7"
             accessibilityValue={{ min: 0, max: 7, now: 3 }}
@@ -139,7 +131,7 @@ export default function OnboardingDailyReadingGoalScreen({
             <View
               style={[
                 styles.progressFill,
-                { width: "42.86%", backgroundColor: "#FFD044" },
+                { width: "42.86%", backgroundColor: theme.colors.primary },
               ]}
             />
           </View>
@@ -195,17 +187,16 @@ export default function OnboardingDailyReadingGoalScreen({
                     styles.goalOption,
                     {
                       backgroundColor: isSelected
-                        ? "rgba(255, 244, 202, 0.96)"
-                        : "rgba(255, 253, 248, 0.96)",
-                      borderColor: isSelected ? "#F6C938" : "#EAE4D9",
+                        ? theme.colors.greenPastel
+                        : "#FFFDF9",
+                      borderColor: isSelected
+                        ? theme.colors.primary
+                        : "#E2D6C7",
                     },
-                    isSelected && styles.goalOptionSelected,
                   ]}
                   onPress={() => {
                     const nextArticles =
-                      selectedArticles === goal.articles
-                        ? null
-                        : goal.articles;
+                      selectedArticles === goal.articles ? null : goal.articles;
                     setSelectedArticles(nextArticles);
                     setSelection("dailyReadingGoal", nextArticles);
                   }}
@@ -213,24 +204,10 @@ export default function OnboardingDailyReadingGoalScreen({
                   accessibilityState={{ selected: isSelected }}
                   accessibilityLabel={`${goal.articles} articles per day, ${goal.level}`}
                 >
-                  <Text
-                    style={[
-                      styles.goalMinutes,
-                      {
-                        color: isSelected ? "#203B32" : "#203B32",
-                      },
-                    ]}
-                  >
+                  <Text style={[styles.goalMinutes, { color: "#153D32" }]}>
                     {goal.articles} article / day
                   </Text>
-                  <Text
-                    style={[
-                      styles.goalLevel,
-                      {
-                        color: isSelected ? "#203B32" : "#203B32",
-                      },
-                    ]}
-                  >
+                  <Text style={[styles.goalLevel, { color: "#493321" }]}>
                     {goal.level}
                   </Text>
                 </TouchableOpacity>
@@ -243,12 +220,8 @@ export default function OnboardingDailyReadingGoalScreen({
           <TouchableOpacity
             style={[
               styles.commitButton,
-              {
-                backgroundColor:
-                  selectedArticles === null ? "#D8D0C2" : "#FFD044",
-                borderBottomColor:
-                  selectedArticles === null ? "#BDB3A3" : "#DFAE24",
-              },
+              { backgroundColor: theme.colors.primary },
+              selectedArticles === null && styles.disabledButton,
             ]}
             onPress={commitDailyGoal}
             disabled={selectedArticles === null}
@@ -259,7 +232,7 @@ export default function OnboardingDailyReadingGoalScreen({
             <Text
               style={[
                 styles.commitButtonText,
-                { color: selectedArticles === null ? "#80796F" : "#203B32" },
+                { color: theme.colors.primaryText },
               ]}
             >
               I'M COMMITTED
@@ -272,7 +245,7 @@ export default function OnboardingDailyReadingGoalScreen({
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#000000" },
+  safeArea: { flex: 1, backgroundColor: "transparent" },
   backgroundImage: {
     ...StyleSheet.absoluteFill,
   },
@@ -291,9 +264,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 22,
-    backgroundColor: "#FFFCF5",
     borderWidth: 2,
-    borderColor: "#F9D96F",
     elevation: 3,
   },
   progressTrack: {
@@ -301,7 +272,6 @@ const styles = StyleSheet.create({
     height: 18,
     overflow: "hidden",
     borderRadius: 999,
-    backgroundColor: "#DDD4C4",
   },
   progressFill: {
     height: "100%",
@@ -331,10 +301,8 @@ const styles = StyleSheet.create({
     marginLeft: 4,
     paddingHorizontal: 18,
     paddingVertical: 16,
-    borderWidth: 4,
-    borderColor: "#F9D96F",
+    borderWidth: 1,
     borderRadius: 28,
-    backgroundColor: "#FFFCF5",
   },
   speechBubbleTail: {
     position: "absolute",
@@ -342,14 +310,12 @@ const styles = StyleSheet.create({
     top: "48%",
     width: 23,
     height: 23,
-    backgroundColor: "#FFFCF5",
-    borderLeftWidth: 4,
-    borderBottomWidth: 4,
-    borderColor: "#F9D96F",
+    borderLeftWidth: 1,
+    borderBottomWidth: 1,
     transform: [{ rotate: "45deg" }],
   },
   speechBubbleText: {
-    color: "#203B32",
+    color: "#153D32",
     fontSize: 16,
     lineHeight: 22,
     fontWeight: "800",
@@ -374,19 +340,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 16,
-    borderWidth: 2,
-    borderColor: "#EAE4D9",
-    borderRadius: 22,
-    backgroundColor: "rgba(255, 253, 248, 0.96)",
-    shadowColor: "#5B4932",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.12,
-    shadowRadius: 5,
-    elevation: 3,
-  },
-  goalOptionSelected: {
-    borderColor: "#F6C938",
-    backgroundColor: "rgba(255, 244, 202, 0.96)",
+    borderWidth: 1,
+    borderRadius: 16,
   },
   goalMinutes: {
     fontSize: 20,
@@ -403,15 +358,15 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
   },
   commitButton: {
-    minHeight: 70,
+    minHeight: 66,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 25,
-    borderBottomWidth: 4,
+    marginTop: 2,
+    borderRadius: 23,
   },
+  disabledButton: { opacity: 0.5 },
   commitButtonText: {
-    fontSize: 17,
-    fontWeight: "900",
-    letterSpacing: 1.3,
+    fontSize: 18,
+    fontWeight: "700",
   },
 });

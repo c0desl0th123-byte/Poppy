@@ -1,4 +1,9 @@
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity } from "react-native";
+import {
+  ActivityIndicator,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+} from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import * as Facebook from "expo-auth-session/providers/facebook";
 import * as WebBrowser from "expo-web-browser";
@@ -14,6 +19,8 @@ export default function FacebookSignInButton({
   busy,
   containerStyle,
   textStyle,
+  iconStyle,
+  icon,
   onStart,
   onFinish,
   onError,
@@ -66,7 +73,14 @@ export default function FacebookSignInButton({
         <ActivityIndicator color="#FFFFFF" />
       ) : (
         <>
-          <MaterialCommunityIcons name="facebook" size={26} color="#FFFFFF" />
+          {icon || (
+            <MaterialCommunityIcons
+              name="facebook"
+              size={26}
+              color="#FFFFFF"
+              style={iconStyle}
+            />
+          )}
           <Text style={[styles.text, textStyle]} numberOfLines={1}>
             Continue with Facebook
           </Text>
@@ -88,7 +102,7 @@ const styles = StyleSheet.create({
   },
   text: {
     color: "#FFFFFF",
-    fontSize: 14,
-    fontWeight: "800",
+    fontSize: 16,
+    fontWeight: "600",
   },
 });

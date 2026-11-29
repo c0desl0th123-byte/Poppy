@@ -98,10 +98,7 @@ export default function OnboardingNativeLanguageScreen({ navigation, route }) {
     if (isTransitioning) return;
 
     animateBackButton();
-    setTimeout(
-      () => runAllowedNavigation(() => navigation.goBack()),
-      110,
-    );
+    setTimeout(() => runAllowedNavigation(() => navigation.goBack()), 110);
   }
 
   function continueToSignUp() {
@@ -129,17 +126,9 @@ export default function OnboardingNativeLanguageScreen({ navigation, route }) {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ImageBackground
-        source={require("../assets/images/masot/backgroundimagequestion.png")}
-        style={styles.backgroundImage}
-        resizeMode="cover"
-        accessible={false}
-      />
       <View style={styles.screen}>
         <View style={styles.topBar}>
-          <Animated.View
-            style={{ transform: [{ scale: backPressScale }] }}
-          >
+          <Animated.View style={{ transform: [{ scale: backPressScale }] }}>
             <TouchableOpacity
               style={styles.backButton}
               onPress={goBack}
@@ -154,20 +143,12 @@ export default function OnboardingNativeLanguageScreen({ navigation, route }) {
             </TouchableOpacity>
           </Animated.View>
           <View
-            style={[
-              styles.progressTrack,
-              { backgroundColor: "#DDD4C4" },
-            ]}
+            style={[styles.progressTrack]}
             accessibilityRole="progressbar"
             accessibilityLabel="Onboarding step 2 of 7"
             accessibilityValue={{ min: 0, max: 7, now: 2 }}
           >
-            <View
-              style={[
-                styles.progressFill,
-                { width: "28.57%", backgroundColor: "#FFD044" },
-              ]}
-            />
+            <View style={[styles.progressFill, { width: "28.57%" }]} />
           </View>
         </View>
 
@@ -206,88 +187,93 @@ export default function OnboardingNativeLanguageScreen({ navigation, route }) {
             },
           ]}
         >
-        <Text style={styles.heading}>I want to learn...</Text>
+          <Text style={styles.heading}>I want to learn...</Text>
 
-        {isLoading ? (
-          <View style={styles.messageContainer}>
-            <ActivityIndicator size="large" color={theme.colors.primary} />
-            <Text
-              style={[
-                styles.messageText,
-                { color: theme.colors.textSecondary },
-              ]}
-            >
-              Loading languages...
-            </Text>
-          </View>
-        ) : errorMessage ? (
-          <View style={styles.messageContainer}>
-            <Text style={[styles.messageText, { color: theme.colors.danger }]}>
-              {errorMessage}
-            </Text>
-            <TouchableOpacity
-              onPress={() => setRetryCount((count) => count + 1)}
-              accessibilityRole="button"
-            >
+          {isLoading ? (
+            <View style={styles.messageContainer}>
+              <ActivityIndicator size="large" color={theme.colors.primary} />
               <Text
-                style={[styles.retryText, { color: theme.colors.primaryDark }]}
+                style={[
+                  styles.messageText,
+                  { color: theme.colors.textSecondary },
+                ]}
               >
-                Try again
+                Loading languages...
               </Text>
-            </TouchableOpacity>
-          </View>
-        ) : languages.length === 0 ? (
-          <View style={styles.messageContainer}>
-            <Text
-              style={[
-                styles.messageText,
-                { color: theme.colors.textSecondary },
-              ]}
-            >
-              No languages are available to learn yet.
-            </Text>
-          </View>
-        ) : (
-          <ScrollView
-            style={styles.languageList}
-            contentContainerStyle={styles.languageListContent}
-            showsVerticalScrollIndicator={false}
-          >
-            {languages.map((language) => {
-              const isSelected = selectedLanguage?.id === language.id;
-
-              return (
-                <TouchableOpacity
-                  key={language.id}
+            </View>
+          ) : errorMessage ? (
+            <View style={styles.messageContainer}>
+              <Text
+                style={[styles.messageText, { color: theme.colors.danger }]}
+              >
+                {errorMessage}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setRetryCount((count) => count + 1)}
+                accessibilityRole="button"
+              >
+                <Text
                   style={[
-                    styles.languageRow,
-                    isSelected && styles.languageRowSelected,
+                    styles.retryText,
+                    { color: theme.colors.primaryDark },
                   ]}
-                  onPress={() => {
-                setSelectedLanguage(language);
-                setSelection("nativeLanguage", language);
-              }}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: isSelected }}
-                  accessibilityLabel={`Select ${language.language} as the language you want to learn`}
                 >
-                  <Text style={styles.languageFlag}>
-                    {language.countryFlag}
-                  </Text>
-                  <Text style={styles.languageName}>{language.language}</Text>
-                  {isSelected ? (
-                    <MaterialCommunityIcons
-                      name="check"
-                      size={19}
-                      color="#203B32"
-                      style={styles.selectionCheck}
-                    />
-                  ) : null}
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        )}
+                  Try again
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : languages.length === 0 ? (
+            <View style={styles.messageContainer}>
+              <Text
+                style={[
+                  styles.messageText,
+                  { color: theme.colors.textSecondary },
+                ]}
+              >
+                No languages are available to learn yet.
+              </Text>
+            </View>
+          ) : (
+            <ScrollView
+              style={styles.languageList}
+              contentContainerStyle={styles.languageListContent}
+              showsVerticalScrollIndicator={false}
+            >
+              {languages.map((language) => {
+                const isSelected = selectedLanguage?.id === language.id;
+
+                return (
+                  <TouchableOpacity
+                    key={language.id}
+                    style={[
+                      styles.languageRow,
+                      isSelected && styles.languageRowSelected,
+                    ]}
+                    onPress={() => {
+                      setSelectedLanguage(language);
+                      setSelection("nativeLanguage", language);
+                    }}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: isSelected }}
+                    accessibilityLabel={`Select ${language.language} as the language you want to learn`}
+                  >
+                    <Text style={styles.languageFlag}>
+                      {language.countryFlag}
+                    </Text>
+                    <Text style={styles.languageName}>{language.language}</Text>
+                    {isSelected ? (
+                      <MaterialCommunityIcons
+                        name="check"
+                        size={19}
+                        color="#203B32"
+                        style={styles.selectionCheck}
+                      />
+                    ) : null}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          )}
         </Animated.View>
 
         <View style={styles.footer}>
@@ -297,7 +283,8 @@ export default function OnboardingNativeLanguageScreen({ navigation, route }) {
               (!selectedLanguage ||
                 isLoading ||
                 Boolean(errorMessage) ||
-                isTransitioning) && styles.continueDisabled,
+                isTransitioning) &&
+                styles.continueDisabled,
             ]}
             onPress={continueToSignUp}
             disabled={
@@ -337,9 +324,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 22,
-    backgroundColor: "#FFFCF5",
     borderWidth: 2,
-    borderColor: "#F9D96F",
     elevation: 3,
   },
   progressTrack: {
@@ -347,12 +332,10 @@ const styles = StyleSheet.create({
     height: 18,
     overflow: "hidden",
     borderRadius: 999,
-    backgroundColor: "#DDD4C4",
   },
   progressFill: {
     height: "100%",
     borderRadius: 999,
-    backgroundColor: "#FFD044",
   },
   prompt: {
     flexDirection: "row",
@@ -380,9 +363,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 16,
     borderWidth: 4,
-    borderColor: "#F9D96F",
     borderRadius: 28,
-    backgroundColor: "#FFFCF5",
   },
   speechBubbleTail: {
     position: "absolute",
@@ -390,10 +371,8 @@ const styles = StyleSheet.create({
     top: "48%",
     width: 23,
     height: 23,
-    backgroundColor: "#FFFCF5",
     borderLeftWidth: 4,
     borderBottomWidth: 4,
-    borderColor: "#F9D96F",
     transform: [{ rotate: "45deg" }],
   },
   speechBubbleText: {
@@ -437,7 +416,6 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   languageRowSelected: {
-    borderColor: "#F6C938",
     backgroundColor: "rgba(255, 244, 202, 0.96)",
   },
   languageFlag: {
@@ -458,7 +436,6 @@ const styles = StyleSheet.create({
     textAlign: "center",
     borderRadius: 17,
     overflow: "hidden",
-    backgroundColor: "#F6C938",
   },
   messageContainer: {
     flex: 1,
@@ -488,12 +465,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 25,
     borderBottomWidth: 4,
-    borderBottomColor: "#DFAE24",
-    backgroundColor: "#FFD044",
   },
   continueDisabled: { opacity: 0.45 },
   continueText: {
-    color: "#203B32",
     fontSize: 17,
     fontWeight: "900",
     letterSpacing: 1.3,

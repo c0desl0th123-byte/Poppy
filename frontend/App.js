@@ -26,6 +26,8 @@ import { OnboardingSelectionProvider } from "./context/OnboardingSelectionContex
 import { HomeWalkthroughProvider } from "./context/HomeWalkthroughContext";
 import { HomePanelContext } from "./context/HomePanelContext";
 import LoginScreen from "./screen/LoginScreen";
+import LoginWithEmail from "./screen/LoginWithEmail";
+import WelcomeScreen from "./screen/WelcomeScreen";
 import CreateAccountScreen from "./screen/CreateAccountScreen";
 import OnboardingDailyReadingGoalScreen from "./screen/OnboardingDailyReadingGoalScreen";
 import OnboardingDailyListeningGoalScreen from "./screen/OnboardingDailyListeningGoalScreen";
@@ -96,7 +98,7 @@ function AppNavigation() {
     ? subscriptionRoute?.uid === user.uid
       ? subscriptionRoute.route
       : null
-    : "Login";
+    : "Welcome";
 
   useEffect(() => {
 
@@ -344,8 +346,18 @@ function AppNavigation() {
         ) : (
           <>
             <Stack.Screen
+              name="Welcome"
+              component={WelcomeScreen}
+              options={{ headerShown: false, gestureEnabled: false }}
+            />
+            <Stack.Screen
               name="Login"
               component={LoginScreen}
+              options={{ headerShown: false, gestureEnabled: false }}
+            />
+            <Stack.Screen
+              name="LoginWithEmail"
+              component={LoginWithEmail}
               options={{ headerShown: false, gestureEnabled: false }}
             />
             <Stack.Screen
