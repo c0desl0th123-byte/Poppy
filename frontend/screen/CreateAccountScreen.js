@@ -31,7 +31,11 @@ import GoogleSignInButton, {
 import FacebookSignInButton from "../components/FacebookSignInButton";
 import PrivacyPolicyLink from "../components/PrivacyPolicyLink";
 import friendlyAuthError from "../util/friendlyAuthError";
-import { createUserProfile, createUserSettings } from "../util/http";
+import {
+  clearProfileHints,
+  ensureUserProfile,
+  setProfileHints,
+} from "../util/userProfile";
 
 const dateMonths = [
   "January",
@@ -106,6 +110,14 @@ export default function CreateAccountScreen({ navigation, route }) {
   const { width } = useWindowDimensions();
   const { theme } = useTheme();
   const { auth, authError, isFirebaseConfigured, createAccount } = useAuth();
+  // Onboarding choices saved with the new profile, whichever sign-up method is used.
+  const onboardingHints = () => ({
+    nativeLanguage: route.params?.nativeLanguage,
+    selectedLearningLanguage: route.params?.selectedLearningLanguage,
+    dailyReadingGoal: route.params?.dailyReadingGoal,
+    dailyListeningGoal: route.params?.dailyListeningGoal,
+    practiceRemindersEnabled: route.params?.practiceRemindersEnabled ?? false,
+  });
   const [showEmailForm, setShowEmailForm] = useState(false);
   const emailFormOpacity = useRef(new Animated.Value(1)).current;
   const emailFormOffset = useRef(new Animated.Value(0)).current;
@@ -302,37 +314,18 @@ export default function CreateAccountScreen({ navigation, route }) {
 
     setIsBusy(true);
     try {
-      await createAccount(email, password);
-      const firebaseUid = auth.currentUser?.uid;
-      if (!firebaseUid) {
-        throw new Error("The account was created without a Firebase user ID.");
-      }
-      const formattedDateOfBirth = [
-        dateOfBirth.getFullYear(),
-        String(dateOfBirth.getMonth() + 1).padStart(2, "0"),
-        String(dateOfBirth.getDate()).padStart(2, "0"),
-      ].join("-");
-      const profile = await createUserProfile({
-        firebaseUid,
+      setProfileHints({
+        ...onboardingHints(),
         email,
         firstName,
         lastName,
-        dateOfBirth: formattedDateOfBirth,
+        dateOfBirth,
       });
-      if (!profile?.id) {
-        throw new Error("The user profile was created without a database ID.");
+      await createAccount(email, password);
+      if (!auth.currentUser) {
+        throw new Error("The account was created without a Firebase user.");
       }
-      await createUserSettings({
-        user_id: profile.id,
-        darkmode: false,
-        nativelanguageid: route.params?.nativeLanguage?.id ?? 0,
-        targetlanguageid: route.params?.selectedLearningLanguage?.id ?? 0,
-        dailyReadingGoal: route.params?.dailyReadingGoal ?? null,
-        dailyListeningGoal: route.params?.dailyListeningGoal ?? null,
-        dateOfBirth: formattedDateOfBirth,
-        practiceRemindersEnabled:
-          route.params?.practiceRemindersEnabled ?? false,
-      });
+      await ensureUserProfile(auth.currentUser);
       Animated.parallel([
         Animated.timing(emailFormOpacity, {
           toValue: 0,
@@ -344,8 +337,10 @@ export default function CreateAccountScreen({ navigation, route }) {
           duration: 170,
           useNativeDriver: true,
         }),
-      ]).start(() => navigation.navigate("TrialOffer"));
+      ]).start();
+      // The auth listener switches to the signed-in stack, which opens TrialOffer.
     } catch (error) {
+      if (!auth.currentUser) clearProfileHints();
       setErrorMessage(friendlyAuthError(error));
     } finally {
       setIsBusy(false);
@@ -371,6 +366,12 @@ export default function CreateAccountScreen({ navigation, route }) {
       if (!appleCredential.identityToken) {
         throw new Error("Apple did not return an ID token.");
       }
+
+      setProfileHints({
+        ...onboardingHints(),
+        firstName: appleCredential.fullName?.givenName ?? undefined,
+        lastName: appleCredential.fullName?.familyName ?? undefined,
+      });
 
       const provider = new OAuthProvider("apple.com");
       const firebaseCredential = provider.credential({
@@ -800,6 +801,7 @@ export default function CreateAccountScreen({ navigation, route }) {
                       busy={isBusy}
                       onStart={() => {
                         setErrorMessage(null);
+                        setProfileHints(onboardingHints());
                         setIsBusy(true);
                       }}
                       onFinish={() => setIsBusy(false)}
@@ -822,6 +824,7 @@ export default function CreateAccountScreen({ navigation, route }) {
                         ]}
                         onStart={() => {
                           setErrorMessage(null);
+                          setProfileHints(onboardingHints());
                           setIsBusy(true);
                         }}
                         onFinish={() => setIsBusy(false)}
@@ -829,7 +832,7 @@ export default function CreateAccountScreen({ navigation, route }) {
                           setErrorMessage(friendlyAuthError(error))
                         }
                       />
-                    ) : (
+                    ) : __DEV__ ? (
                       <Text
                         style={[
                           styles.providerSetupHint,
@@ -839,7 +842,7 @@ export default function CreateAccountScreen({ navigation, route }) {
                         Add the Google OAuth client IDs to enable Google
                         sign-up.
                       </Text>
-                    )}
+                    ) : null}
 
                     {Platform.OS === "ios" && isFirebaseConfigured ? (
                       appleAvailable ? (

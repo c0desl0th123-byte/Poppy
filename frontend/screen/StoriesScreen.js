@@ -9,32 +9,59 @@ import {
   Image,
   ImageBackground,
 } from "react-native";
-import { getAllPassage } from "../util/http";
+import {
+  getAllPassage,
+  getUserSettings,
+  vocabularyLanguage,
+} from "../util/http";
 import { useTheme } from "../theme/ThemeContext";
 import { useWalkthroughScreen, WalkthroughStep, WalkthroughTouchable } from "../context/HomeWalkthroughContext";
 
 export default function StoriesScreen({ navigation }) {
-  const { theme, isDarkMode } = useTheme();
+  const { theme, isDarkMode, backendUserId, isThemeLoading } = useTheme();
   const [stories, setStories] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState(null);
   const { track } = useWalkthroughScreen("Stories");
 
-  async function fetchPassage() {
-    try {
-      setIsLoading(true);
-      const passageData = await getAllPassage();
-
-      setStories(passageData);
-    } catch (error) {
-      setErrorMessage(error.message);
-    } finally {
-      setIsLoading(false);
-    }
-  }
+  // Stories are listed in the user's learning language; the reader opens them
+  // in that same language.
   useEffect(() => {
+    if (!backendUserId) {
+      if (!isThemeLoading) {
+        setIsLoading(false);
+        setErrorMessage("Unable to load stories without a user profile.");
+      }
+      return;
+    }
+    let isCurrent = true;
+
+    async function fetchPassage() {
+      try {
+        setIsLoading(true);
+        setErrorMessage(null);
+        let language;
+        try {
+          language = vocabularyLanguage(await getUserSettings(backendUserId));
+        } catch {
+          throw new Error(
+            "Stories are only available for Chinese, Japanese and Korean.",
+          );
+        }
+        const passageData = await getAllPassage(language);
+        if (isCurrent) setStories(passageData);
+      } catch (error) {
+        if (isCurrent) setErrorMessage(error.message);
+      } finally {
+        if (isCurrent) setIsLoading(false);
+      }
+    }
+
     fetchPassage();
-  }, []);
+    return () => {
+      isCurrent = false;
+    };
+  }, [backendUserId, isThemeLoading]);
 
   return (
     <ImageBackground

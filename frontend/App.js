@@ -14,8 +14,6 @@ import ImportUrlScreen from "./screen/ImportUrlScreen";
 import ImportYourselfScreen from "./screen/ImportYourselfScreen";
 import ImportCameraScreen from "./screen/ImportCameraScreen";
 import PodcastScreen from "./screen/PodcastScreen";
-import GameSelectionScreen from "./screen/GameSelectionScreen";
-import { GameList } from "./games/index";
 import PodcastEpisodesScreen from "./screen/PodcastEpisodesScreen";
 import PodcastPlayerScreen from "./screen/PodcastPlayerScreen";
 import RecentHistoryScreen from "./screen/RecentHistoryScreen";
@@ -38,6 +36,7 @@ import OnboardingThreeMonthBenefitsScreen from "./screen/OnboardingThreeMonthBen
 import OnboardingReminderScreen from "./screen/OnboardingReminderScreen";
 import TrialOfferScreen from "./screen/TrialOfferScreen";
 import TrialStartedScreen from "./screen/TrialStartedScreen";
+import { ensureUserProfile } from "./util/userProfile";
 import { ThemeProvider } from "./theme/ThemeContext";
 import {
   createNavigationContainerRef,
@@ -49,9 +48,6 @@ import { Asset } from "expo-asset";
 import { Inter_700Bold, useFonts } from "@expo-google-fonts/inter";
 import * as SplashScreen from "expo-splash-screen";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-// import { Platform } from "react-native";
-// import Purchases, { LOG_LEVEL } from 'react-native-purchases';
-import RevenueCatGate from "./components/RevenueCatGate";
 
 const Stack = createNativeStackNavigator();
 const miniPlayerRoutes = new Set([
@@ -75,12 +71,6 @@ const miniPlayerRoutes = new Set([
   "ImportYourself",
   "ImportCamera",
 ]);
-// RevenueCat is temporarily disabled, including when its environment flag is set.
-const useRevenueCatPaywall = false;
-// const useRevenueCatPaywall =
-//   Platform.OS === "ios" &&
-//   process.env.EXPO_PUBLIC_REVENUECAT_IOS_ENABLED === "true";
-
 SplashScreen.preventAutoHideAsync().catch((error) => {
   console.warn("Unable to keep the native splash screen visible:", error);
 });
@@ -101,13 +91,6 @@ function AppNavigation() {
     : "Welcome";
 
   useEffect(() => {
-
-    // if (!useRevenueCatPaywall) {
-    //   Purchases.setLogLevel(LOG_LEVEL.VERBOSE);
-    //   const apiKey = process.env.EXPO_PUBLIC_REVENUECAT_TEST_API_KEY;
-    //   Purchases.configure({ apiKey });
-    // }
-
     let isCurrent = true;
 
     Asset.loadAsync([
@@ -141,16 +124,17 @@ function AppNavigation() {
       return undefined;
     }
 
-    if (useRevenueCatPaywall) {
-      setSubscriptionRoute({ uid: user.uid, route: "Home" });
-      return undefined;
-    }
-
     let isCurrent = true;
     const uid = user.uid;
 
     const checkSubscription = async () => {
       let route = "TrialOffer";
+      try {
+        // Creates the backend profile on first sign-in with any method.
+        await ensureUserProfile(user);
+      } catch (error) {
+        console.warn("Unable to set up the user profile:", error);
+      }
       try {
         const { hasActiveSubscription } = await checkSubscriptionStatus();
         if (hasActiveSubscription) route = "Home";
@@ -202,7 +186,7 @@ function AppNavigation() {
             />
             <Stack.Screen
               name="TrialOffer"
-              component={useRevenueCatPaywall ? HomeScreen : TrialOfferScreen}
+              component={TrialOfferScreen}
               options={{
                 headerShown: false,
                 gestureEnabled: false,
@@ -328,20 +312,6 @@ function AppNavigation() {
               component={ImportCameraScreen}
               options={{ headerShown: false }}
             />
-            <Stack.Screen
-              name="GameSelection"
-              component={GameSelectionScreen}
-              options={{ headerShown: false }}
-            />
-            {
-              GameList.map((game) => (
-                <Stack.Screen
-                  name={game.name}
-                  component={game.component}
-                  options={{ headerShown: false }}
-                />
-              ))
-            }
           </>
         ) : (
           <>
@@ -440,11 +410,6 @@ function AppNavigation() {
                 contentStyle: { backgroundColor: "#000000" },
               }}
             />
-            <Stack.Screen
-              name="TrialOffer"
-              component={useRevenueCatPaywall ? LoginScreen : TrialOfferScreen}
-              options={{ headerShown: false, gestureEnabled: false }}
-            />
           </>
         )}
       </Stack.Navigator>
@@ -457,13 +422,7 @@ function AppNavigation() {
   return (
     <HomePanelContext.Provider value={setHomePanelOpen}>
       <HomeWalkthroughProvider key={user?.uid ?? "anonymous"} navigationRef={navigationRef}>
-        {useRevenueCatPaywall && user ? (
-          <RevenueCatGate key={user.uid} user={user}>
-            {navigation}
-          </RevenueCatGate>
-        ) : (
-          navigation
-        )}
+        {navigation}
       </HomeWalkthroughProvider>
     </HomePanelContext.Provider>
   );

@@ -15,6 +15,7 @@ import {
 } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { setAudioModeAsync } from "expo-audio";
+import { APP_AUDIO_MODE } from "../util/audioMode";
 import { getPodcastEpisodes, searchPodcasts } from "../util/http";
 import { usePodcastPlayback } from "../components/PodcastPlaybackContext";
 import { useAuth } from "../context/AuthContext";
@@ -54,7 +55,7 @@ export default function PodcastScreen({ navigation }) {
         return;
       }
 
-      await setAudioModeAsync({ playsInSilentMode: true });
+      await setAudioModeAsync(APP_AUDIO_MODE);
       loadEpisode(channel, episode);
       if (isCurrent && status.didJustFinish) await player.seekTo(0);
       player.play();

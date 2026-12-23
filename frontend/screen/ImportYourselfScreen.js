@@ -16,7 +16,11 @@ import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import useContentSwipeBack from "../hooks/useContentSwipeBack";
 import { useTheme } from "../theme/ThemeContext";
-import { createPassageFromText } from "../util/http";
+import {
+  createPassageFromText,
+  getUserSettings,
+  vocabularyLanguage,
+} from "../util/http";
 
 export default function ImportYourselfScreen({ navigation }) {
   const { theme, isDarkMode, backendUserId } = useTheme();
@@ -117,11 +121,23 @@ export default function ImportYourselfScreen({ navigation }) {
 
     try {
       setIsSubmitting(true);
+      // Saved in the learning language, which is what the reader opens it as.
+      let language;
+      try {
+        language = vocabularyLanguage(await getUserSettings(backendUserId));
+      } catch {
+        Alert.alert(
+          "Unsupported language",
+          "Importing text is only available for Chinese, Japanese and Korean.",
+        );
+        return;
+      }
       const createdPassage = await createPassageFromText({
         title: trimmedTitle,
         imageUrl: trimmedImageUrl,
         passage: trimmedPassage,
         userId: backendUserId,
+        language,
       });
       const importedPassage = createdPassage.passage;
       const passageId = createdPassage.id;

@@ -10,6 +10,7 @@ import * as AppleAuthentication from "expo-apple-authentication";
 import * as Crypto from "expo-crypto";
 import { OAuthProvider, signInWithCredential } from "firebase/auth";
 import { useAuth } from "../context/AuthContext";
+import { setProfileHints } from "../util/userProfile";
 
 export default function AppleSignInButton({
   disabled,
@@ -54,6 +55,12 @@ export default function AppleSignInButton({
       if (!appleCredential.identityToken) {
         throw new Error("Apple did not return an identity token.");
       }
+
+      // Apple shares the user's name only on the first sign-in.
+      setProfileHints({
+        firstName: appleCredential.fullName?.givenName ?? undefined,
+        lastName: appleCredential.fullName?.familyName ?? undefined,
+      });
 
       const provider = new OAuthProvider("apple.com");
       const firebaseCredential = provider.credential({

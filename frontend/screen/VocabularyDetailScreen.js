@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import {
   getJapaneseWordDefinition,
+  getKoreanWordDefinition,
   getMandarinWordDefinition,
   getUserSettings,
   vocabularyLanguage,
@@ -33,7 +34,9 @@ export default function VocabularyDetailScreen({ navigation, route }) {
         const selectedLanguage = vocabularyLanguage(await getUserSettings(backendUserId ?? 1));
         const result = selectedLanguage === "Japanese"
           ? await getJapaneseWordDefinition(word)
-          : await getMandarinWordDefinition(word);
+          : selectedLanguage === "Korean"
+            ? await getKoreanWordDefinition(word)
+            : await getMandarinWordDefinition(word);
         if (isCurrent) {
           setLanguage(selectedLanguage);
           setDefinition(result);
@@ -52,13 +55,16 @@ export default function VocabularyDetailScreen({ navigation, route }) {
   }, [word, backendUserId]);
 
   const japaneseEntry = language === "Japanese" ? definition?.entries?.[0] : null;
+  const koreanEntry = language === "Korean" ? definition?.entries?.[0] : null;
   const definitions = language === "Japanese"
     ? definition?.entries?.flatMap((entry) =>
         entry.senses.map((sense) =>
           [sense.category, sense.meanings.join("; ")].filter(Boolean).join(": "),
         ),
       )
-    : definition?.definitions;
+    : language === "Korean"
+      ? definition?.entries?.flatMap((entry) => entry.definitions)
+      : definition?.definitions;
 
   return (
     <SafeAreaView
@@ -95,6 +101,10 @@ export default function VocabularyDetailScreen({ navigation, route }) {
             >
               {language === "Japanese"
                 ? japaneseEntry?.writtenForms?.join(", ")
+                : language === "Korean"
+                ? definition?.matchedWord !== word
+                  ? definition?.matchedWord
+                  : ""
                 : definition?.traditional === definition?.simplified
                 ? definition?.simplified
                 : `${definition?.traditional || ""} / ${definition?.simplified || ""}`}
@@ -103,12 +113,16 @@ export default function VocabularyDetailScreen({ navigation, route }) {
               <Text style={styles.ipa}>
                 {language === "Japanese"
                   ? japaneseEntry?.readings?.join(", ") || "No reading available"
+                  : language === "Korean"
+                  ? koreanEntry?.romanization || "No romanization"
                   : definition?.formattedPinyin || "No pinyin"}
               </Text>
             </View>
             <View style={styles.category}>
               <Text style={styles.categoryText}>
-                {definition?.partOfSpeech || "DICTIONARY"}
+                {(language === "Korean"
+                  ? koreanEntry?.partOfSpeech
+                  : definition?.partOfSpeech) || "DICTIONARY"}
               </Text>
             </View>
             {definitions?.length ? (

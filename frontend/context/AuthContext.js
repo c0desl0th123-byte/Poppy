@@ -12,9 +12,14 @@ import {
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
 } from "firebase/auth";
-import { doc, getDoc } from "firebase/firestore";
-import { auth, db, isFirebaseConfigured } from "../firebase";
+import { auth, isFirebaseConfigured } from "../firebase";
 import { MOCK_SUBSCRIPTIONS } from "../mocks/mockSubscriptions";
+import {
+  getCustomerInfo,
+  hasPremium,
+  logOutPurchases,
+} from "../util/purchases";
+import { cancelPracticeReminder } from "../util/practiceReminder";
 
 const AuthContext = createContext(null);
 
@@ -60,8 +65,10 @@ export function AuthProvider({ children }) {
         if (!auth) throw new Error("Firebase is not configured.");
         return sendPasswordResetEmail(auth, email.trim());
       },
-      signOut: () => {
+      signOut: async () => {
         if (!auth) throw new Error("Firebase is not configured.");
+        await logOutPurchases();
+        await cancelPracticeReminder();
         return firebaseSignOut(auth);
       },
       checkSubscriptionStatus: async () => {
@@ -82,69 +89,12 @@ export function AuthProvider({ children }) {
           };
         }
 
-        if (!db) return { hasActiveSubscription: false };
-        try {
-          // Check custom claims first (backend-set subscription)
-          const idTokenResult = await user.getIdTokenResult(true);
-          const customClaims = idTokenResult.claims || {};
-          const subscriptionExpiry = customClaims.subscriptionExpiry;
-          
-          if (subscriptionExpiry) {
-            const now = new Date().getTime();
-            const expiryTime = new Date(subscriptionExpiry).getTime();
-            const hasActiveSubscription = expiryTime > now;
-            
-            return { 
-              hasActiveSubscription, 
-              subscriptionExpiry,
-              isExpired: !hasActiveSubscription,
-              source: "customClaims"
-            };
-          }
-
-          // Fallback to Firestore if no custom claims
-          const userDocRef = doc(db, "users", user.uid);
-          const userDocSnapshot = await getDoc(userDocRef);
-          
-          if (!userDocSnapshot.exists()) {
-            return { hasActiveSubscription: false, source: "firestore-notfound" };
-          }
-
-          const userData = userDocSnapshot.data();
-          const subscriptionData = userData?.subscription;
-          
-          // If no subscription data exists
-          if (!subscriptionData || !subscriptionData.expiryDate) {
-            return { hasActiveSubscription: false, source: "firestore-noexpiry" };
-          }
-
-          // Check if subscription has expired
-          const now = new Date().getTime();
-          let expiryTime;
-          
-          if (typeof subscriptionData.expiryDate === "string") {
-            expiryTime = new Date(subscriptionData.expiryDate).getTime();
-          } else if (subscriptionData.expiryDate?.toDate) {
-            // Firestore Timestamp
-            expiryTime = subscriptionData.expiryDate.toDate().getTime();
-          } else {
-            expiryTime = subscriptionData.expiryDate.getTime();
-          }
-
-          const hasActiveSubscription = expiryTime > now;
-          
-          return { 
-            hasActiveSubscription,
-            subscriptionExpiry: subscriptionData.expiryDate,
-            subscriptionPlan: subscriptionData.plan, // "annual" or "monthly"
-            isExpired: !hasActiveSubscription,
-            source: "firestore"
-          };
-        } catch (error) {
-          console.warn("Error checking subscription:", error);
-          // Default to no subscription if there's an error
-          return { hasActiveSubscription: false, error: error.message };
-        }
+        // RevenueCat is the source of truth for App Store subscriptions.
+        const customerInfo = await getCustomerInfo(user.uid);
+        return {
+          hasActiveSubscription: hasPremium(customerInfo),
+          source: "revenuecat",
+        };
       },
     }),
     [user, isLoading, authError],

@@ -1,0 +1,11 @@
+kodict.tsv - Korean-English dictionary used for word lookups
+
+Source: English Wiktionary (https://en.wiktionary.org/), via the kaikki.org
+machine-readable extract (https://kaikki.org/dictionary/Korean/).
+
+License: Creative Commons Attribution-ShareAlike 4.0
+(https://creativecommons.org/licenses/by-sa/4.0/). The file is an adaptation
+of the source: it keeps headwords, romanizations, parts of speech and English
+glosses, and drops other fields. It is shared under the same license.
+
+Regenerate it with backend/scripts/build_korean_dictionary.py.

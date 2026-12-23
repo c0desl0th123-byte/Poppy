@@ -4,6 +4,9 @@ const app = express();
 // Middleware to parse JSON request bodies
 app.use(express.json());
 
+// Every route needs a signed-in user.
+app.use(require("./src/middleware/requireAuth"));
+
 const productRoutes = require("./src/api/routes/products");
 const chinesePassageRoutes = require("./src/api/routes/chinesePassage");
 

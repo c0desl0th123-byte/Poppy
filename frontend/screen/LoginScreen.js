@@ -156,11 +156,11 @@ export default function LoginScreen({ navigation }) {
                   onFinish={() => setIsBusyGoogle(false)}
                   onError={(error) => setErrorMessage(friendlyAuthError(error))}
                 />
-              ) : (
+              ) : __DEV__ ? (
                 <Text style={styles.providerSetupHint}>
                   Add the Google OAuth client IDs to enable Google sign-in.
                 </Text>
-              )}
+              ) : null}
 
               <FacebookSignInButton
                 disabled={!isFirebaseConfigured || isBusy}

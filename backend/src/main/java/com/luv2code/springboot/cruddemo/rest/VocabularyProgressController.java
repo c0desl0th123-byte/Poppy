@@ -3,6 +3,7 @@ package com.luv2code.springboot.cruddemo.rest;
 import com.luv2code.springboot.cruddemo.dto.VocabularyStatusDto;
 import com.luv2code.springboot.cruddemo.dto.VocabularyStatusRequest;
 import com.luv2code.springboot.cruddemo.dto.VocabularyFavoriteRequest;
+import com.luv2code.springboot.cruddemo.dto.VocabularyReviewRequest;
 import com.luv2code.springboot.cruddemo.service.VocabularyProgressService;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -49,6 +50,19 @@ public class VocabularyProgressController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A status level is required.");
         }
         return vocabularyProgressService.updateStatus(userId, word, request.statusLevel(), language);
+    }
+
+    @PostMapping("/{word}/review")
+    public VocabularyStatusDto review(
+            @PathVariable Long userId,
+            @PathVariable String word,
+            @RequestBody VocabularyReviewRequest request,
+            @RequestParam(name = "language", required = false) String language) {
+        if (request.remembered() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Whether the word was remembered is required.");
+        }
+        return vocabularyProgressService.review(
+                userId, word, request.remembered(), request.today(), language);
     }
 
     @PutMapping("/{word}/favorite")

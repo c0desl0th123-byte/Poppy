@@ -29,8 +29,17 @@ public class FirebaseAdminService {
     private FirebaseApp firebaseApp;
 
     public FirebaseToken verifyIdToken(String idToken) {
+        return verifyIdToken(idToken, true);
+    }
+
+    /**
+     * Verifies a Firebase ID token. Checking revocation costs a round trip to
+     * Firebase, so per-request authentication skips it; sensitive operations
+     * such as account deletion keep it on.
+     */
+    public FirebaseToken verifyIdToken(String idToken, boolean checkRevoked) {
         try {
-            return FirebaseAuth.getInstance(getFirebaseApp()).verifyIdToken(idToken, true);
+            return FirebaseAuth.getInstance(getFirebaseApp()).verifyIdToken(idToken, checkRevoked);
         } catch (FirebaseAuthException exception) {
             throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
@@ -40,7 +49,7 @@ public class FirebaseAdminService {
             logger.error("Firebase Admin authentication is unavailable.", exception);
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,
-                    "Account deletion is temporarily unavailable."
+                    "Sign-in verification is temporarily unavailable."
             );
         }
     }

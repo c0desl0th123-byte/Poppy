@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import {
-  getUserProfileByFirebaseUid,
   getUserSettings,
   updateUserSettings,
 } from "../util/http";
+import { ensureUserProfile } from "../util/userProfile";
 import { useAuth } from "../context/AuthContext";
 import { darkTheme, lightTheme } from "./Theme";
 
@@ -28,9 +28,7 @@ export function ThemeProvider({ children }) {
           return;
         }
 
-        console.log("@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@");
-        console.log(user);
-        const profile = await getUserProfileByFirebaseUid(user.uid);
+        const profile = await ensureUserProfile(user);
         if (!profile?.id) {
           throw new Error("Your profile does not have a database user ID.");
         }

@@ -3,6 +3,8 @@ package com.luv2code.springboot.cruddemo.rest;
 import com.luv2code.springboot.cruddemo.dao.UserRepository;
 import com.luv2code.springboot.cruddemo.dto.UserRegistrationRequest;
 import com.luv2code.springboot.cruddemo.entity.User;
+import com.luv2code.springboot.cruddemo.security.CurrentUser;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -33,8 +35,10 @@ public class UserController {
     }
 
     @PostMapping
-    public ResponseEntity<User> create(@RequestBody UserRegistrationRequest request) {
+    public ResponseEntity<User> create(@RequestBody UserRegistrationRequest request,
+                                       HttpServletRequest httpRequest) {
         validate(request);
+        CurrentUser.requireSelf(httpRequest, request.firebaseUid());
 
         if (userRepository.findByFirebaseUid(request.firebaseUid()).isPresent()) {
             throw new ResponseStatusException(
@@ -45,26 +49,26 @@ public class UserController {
 
         User user = new User();
         user.setFirebaseUid(request.firebaseUid().trim());
-        user.setEmail(request.email().trim().toLowerCase());
-        user.setFirstName(request.firstName().trim());
-        user.setLastName(request.lastName().trim());
+        user.setEmail(isBlank(request.email()) ? null : request.email().trim().toLowerCase());
+        user.setFirstName(trimToNull(request.firstName()));
+        user.setLastName(trimToNull(request.lastName()));
         user.setDateOfBirth(request.dateOfBirth());
 
         return new ResponseEntity<>(userRepository.save(user), HttpStatus.CREATED);
     }
 
+    // Social sign-in may not provide a name or email, so only the UID is required.
     private void validate(UserRegistrationRequest request) {
-        if (request == null
-                || isBlank(request.firebaseUid())
-                || isBlank(request.email())
-                || isBlank(request.firstName())
-                || isBlank(request.lastName())
-                || request.dateOfBirth() == null) {
+        if (request == null || isBlank(request.firebaseUid())) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "firebaseUid, email, firstName, lastName, and dateOfBirth are required."
+                    "firebaseUid is required."
             );
         }
+    }
+
+    private String trimToNull(String value) {
+        return isBlank(value) ? null : value.trim();
     }
 
     private boolean isBlank(String value) {

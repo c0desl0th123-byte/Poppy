@@ -15,20 +15,24 @@ import {
 } from "react-native";
 import * as Speech from "expo-speech";
 import { setAudioModeAsync } from "expo-audio";
+import { APP_AUDIO_MODE } from "../util/audioMode";
 import * as Haptics from "expo-haptics";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import AudioController from "../components/AudioController";
 import VocabularyModal from "../components/VocabularyModal";
+import SentenceSheet from "../components/SentenceSheet";
 import { useTheme } from "../theme/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { recordRecentArticle } from "../util/recentHistory";
 import { saveArticleProgress } from "../util/articleProgress";
+import { noteStoryFinished } from "../util/reviewPrompt";
 import {
   getPassageById,
   getUserSettings,
   getSegmentedPassageWithPinyinById,
   getSegementedPassageWithFuriganaById,
+  getSegmentedPassageWithRomanizationById,
   getStoryLike,
   updateStoryLike,
   updateLastReadPassage,
@@ -39,10 +43,13 @@ import {
 const WordToken = memo(function WordToken({
   entry,
   isSpoken,
+  isInSelectedSentence,
   showPinyin,
   isSegmented,
   textColor,
   onWordPress,
+  onWordLongPress,
+  sentenceIndex,
   index,
   onLayoutY,
 }) {
@@ -52,10 +59,14 @@ const WordToken = memo(function WordToken({
       style={[
         styles.wordWithPinyin,
         entry.statusLevel && styles[`wordStatus${entry.statusLevel}`],
+        isInSelectedSentence && styles.selectedSentenceWord,
         isSpoken && styles.spokenWord,
       ]}
-      onPress={() => onWordPress(entry.word)}
-      disabled={!isSegmented}
+      // Tap looks the word up (when word lookup is on); long-press opens the
+      // whole sentence with its translation.
+      onPress={isSegmented ? () => onWordPress(entry.word) : undefined}
+      onLongPress={() => onWordLongPress(sentenceIndex)}
+      accessibilityHint="Long-press to translate the whole sentence"
     >
       {showPinyin && <Text style={styles.pinyinText}>{entry.pinyin}</Text>}
       <Text style={[styles.normalText, { color: textColor }]}>
@@ -69,6 +80,8 @@ export default function ReaderScreen({ navigation, route }) {
   const { theme, isDarkMode, backendUserId, isThemeLoading } = useTheme();
   const { user } = useAuth();
   const [selectedWord, setSelectedWord] = useState(null);
+  // { index, text } of the sentence open in the translation sheet.
+  const [selectedSentence, setSelectedSentence] = useState(null);
   const [passage, setPassage] = useState(null);
   const [loadedLanguage, setLoadedLanguage] = useState(null);
   const [segmentedPassage, setSegmentedPassage] = useState(null);
@@ -82,6 +95,16 @@ export default function ReaderScreen({ navigation, route }) {
     loadedLanguage?.id === id && loadedLanguage.userId === settingsUserId
       ? loadedLanguage.language
       : null;
+  // Japanese and Korean show segmented text as separate word buttons with the
+  // reading aid (furigana / romanization) above each word.
+  const usesSpacedWords =
+    targetLanguage === "Japanese" || targetLanguage === "Korean";
+  const readingAidLabel =
+    targetLanguage === "Japanese"
+      ? "Furigana"
+      : targetLanguage === "Korean"
+        ? "Romanization"
+        : "Pinyin";
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState(null);
   const [isLiked, setIsLiked] = useState(false);
@@ -224,9 +247,11 @@ export default function ReaderScreen({ navigation, route }) {
   const handleWordLookedUp = useCallback((word, statusLevel) => {
     if (!statusLevel) return;
     setSegmentedPassage((current) =>
-      current?.some((entry) => entry.word === word && !entry.statusLevel)
+      current?.some(
+        (entry) => (entry.lemma ?? entry.word) === word && !entry.statusLevel,
+      )
         ? current.map((entry) =>
-            entry.word === word && !entry.statusLevel
+            (entry.lemma ?? entry.word) === word && !entry.statusLevel
               ? { ...entry, statusLevel }
               : entry,
           )
@@ -288,7 +313,9 @@ export default function ReaderScreen({ navigation, route }) {
       const fetchedSegmented =
         targetLanguage === "Japanese"
           ? await getSegementedPassageWithFuriganaById(id, userId)
-          : await getSegmentedPassageWithPinyinById(id, userId);
+          : targetLanguage === "Korean"
+            ? await getSegmentedPassageWithRomanizationById(id, userId)
+            : await getSegmentedPassageWithPinyinById(id, userId);
 
       if (requestId === segmentationRequestRef.current) {
         setSegmentedPassage(fetchedSegmented);
@@ -297,7 +324,7 @@ export default function ReaderScreen({ navigation, route }) {
     } catch (error) {
       if (requestId === segmentationRequestRef.current) {
         setErrorMessage(error.message);
-        if (targetLanguage === "Japanese") {
+        if (targetLanguage !== "Chinese") {
           setShowPinyin(false);
           setIsSegmented(false);
         }
@@ -461,7 +488,7 @@ export default function ReaderScreen({ navigation, route }) {
     }
 
     // iOS mutes speech when the silent switch is on unless this is enabled
-    await setAudioModeAsync({ playsInSilentMode: true }).catch(() => {});
+    await setAudioModeAsync(APP_AUDIO_MODE).catch(() => {});
 
     speechSession.current += 1;
     setIsReadingAloud(true);
@@ -480,6 +507,55 @@ export default function ReaderScreen({ navigation, route }) {
     speechSession.current += 1;
     await Speech.stop();
     setIsReadingAloud(false);
+  }
+
+  // Opens the translation sheet for a sentence, by its index in
+  // splitIntoSentences(passage), the same numbering read-aloud uses.
+  function openSentence(sentenceIndex) {
+    const text = splitIntoSentences(passage)[sentenceIndex]?.trim();
+    if (!text || !targetLanguage) return;
+    if (isReadingAloud) pauseReadingAloud();
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setSelectedSentence({ index: sentenceIndex, text });
+  }
+
+  // Stable for the memoized WordToken; always calls the latest openSentence.
+  const openSentenceRef = useRef(openSentence);
+  openSentenceRef.current = openSentence;
+  const handleWordLongPress = useCallback(
+    (sentenceIndex) => openSentenceRef.current(sentenceIndex),
+    [],
+  );
+
+  // The passage as tappable sentences, for when word lookup is off.
+  function renderTappableSentences() {
+    const parts = [];
+    let cursor = 0;
+    getSentenceRanges(passage).forEach((range, sentenceIndex) => {
+      if (range.start > cursor) {
+        parts.push(passage.slice(cursor, range.start));
+      }
+      parts.push(
+        <Text
+          key={`sentence-${sentenceIndex}`}
+          onPress={() => openSentence(sentenceIndex)}
+          style={
+            selectedSentence?.index === sentenceIndex
+              ? styles.selectedSentenceText
+              : spokenSentenceIndex === sentenceIndex && isReadingAloud
+                ? styles.spokenSentenceText
+                : undefined
+          }
+          accessibilityRole="button"
+          accessibilityHint="Shows the translation of this sentence"
+        >
+          {passage.slice(range.start, range.end)}
+        </Text>,
+      );
+      cursor = range.end;
+    });
+    if (cursor < passage.length) parts.push(passage.slice(cursor));
+    return parts;
   }
 
   async function seekSpeech(offset) {
@@ -710,10 +786,20 @@ export default function ReaderScreen({ navigation, route }) {
 
   // One completion per visit; reopening the passage allows another.
   const completionRecorded = useRef(false);
+  const finishNoted = useRef(false);
 
   useEffect(() => {
     completionRecorded.current = false;
+    finishNoted.current = false;
   }, [id]);
+
+  // Finishing a story is a good moment to ask for a rating (rate-limited in
+  // reviewPrompt). Every language counts here, not just recorded completions.
+  useEffect(() => {
+    if (readingProgress < 1 || !passage || finishNoted.current) return;
+    finishNoted.current = true;
+    noteStoryFinished();
+  }, [readingProgress, passage]);
 
   useEffect(() => {
     const completionUserId = backendUserId ?? userId;
@@ -858,7 +944,7 @@ export default function ReaderScreen({ navigation, route }) {
             />
           </View>
 
-          {targetLanguage && targetLanguage !== "Korean" && (
+          {targetLanguage && (
             <View style={styles.textModeControl}>
               <View
                 style={[
@@ -972,13 +1058,13 @@ export default function ReaderScreen({ navigation, route }) {
                     !isDarkMode && { color: theme.colors.text },
                   ]}
                 >
-                  {targetLanguage === "Japanese" ? "Furigana" : "Pinyin"}
+                  {readingAidLabel}
                 </Text>
                 <Switch
                   value={showPinyin}
                   onValueChange={handlePinyinToggle}
                   accessibilityLabel={
-                    targetLanguage === "Japanese" ? "Furigana" : "Pinyin"
+                    readingAidLabel
                   }
                   trackColor={{
                     false: isDarkMode ? "#4E6159" : theme.colors.border,
@@ -1020,17 +1106,19 @@ export default function ReaderScreen({ navigation, route }) {
             <View
               style={[
                 styles.wordRow,
-                targetLanguage === "Japanese" &&
+                usesSpacedWords &&
                   (isSegmented || showPinyin) &&
                   segmentedPassage &&
                   styles.japaneseWordRow,
                 { backgroundColor: isDarkMode ? "#000000" : "#FFF4E6" },
               ]}
             >
-              {targetLanguage === "Japanese" &&
+              {usesSpacedWords &&
               (isSegmented || showPinyin) &&
               segmentedPassage ? (
-                segmentedPassage.flatMap((entry, index) =>
+                (() => {
+                const wordSentenceIndexes = getWordSentenceIndexes();
+                return segmentedPassage.flatMap((entry, index) =>
                   entry.word
                     .split(/(\r\n|\r|\n)/)
                     .filter(Boolean)
@@ -1051,15 +1139,29 @@ export default function ReaderScreen({ navigation, route }) {
                             isSegmented &&
                               entry.statusLevel &&
                               styles[`wordStatus${entry.statusLevel}`],
+                            selectedSentence !== null &&
+                              wordSentenceIndexes[index] ===
+                                selectedSentence.index &&
+                              styles.selectedSentenceWord,
                           ]}
-                          onPress={() => openVocabularyModal(part)}
-                          disabled={!isSegmented || !/[\p{L}\p{N}]/u.test(part)}
+                          onPress={
+                            isSegmented
+                              ? () => openVocabularyModal(part)
+                              : undefined
+                          }
+                          onLongPress={() =>
+                            openSentence(wordSentenceIndexes[index])
+                          }
+                          disabled={!/[\p{L}\p{N}]/u.test(part)}
                           accessibilityRole="button"
-                          accessibilityLabel={`Look up ${part}`}
+                          accessibilityLabel={
+                            isSegmented ? `Look up ${part}` : part
+                          }
+                          accessibilityHint="Long-press to translate the whole sentence"
                         >
                           {showPinyin && (
                             <Text style={styles.pinyinText}>
-                              {entry.furigana ?? ""}
+                              {entry.furigana ?? entry.romanization ?? ""}
                             </Text>
                           )}
                           <Text
@@ -1073,7 +1175,8 @@ export default function ReaderScreen({ navigation, route }) {
                         </TouchableOpacity>
                       ),
                     ),
-                )
+                );
+                })()
               ) : targetLanguage === "Chinese" &&
                 (isSegmented || showPinyin || isReadingAloud) &&
                 segmentedPassage ? (
@@ -1101,10 +1204,16 @@ export default function ReaderScreen({ navigation, route }) {
                         key={`${entry.word}-${index}`}
                         entry={entry}
                         isSpoken={isSpoken}
+                        isInSelectedSentence={
+                          selectedSentence !== null &&
+                          wordSentenceIndexes[index] === selectedSentence.index
+                        }
                         showPinyin={showPinyin}
                         isSegmented={isSegmented}
                         textColor={theme.colors.text}
                         onWordPress={openVocabularyModal}
+                        onWordLongPress={handleWordLongPress}
+                        sentenceIndex={wordSentenceIndexes[index]}
                         index={index}
                         onLayoutY={handleWordLayout}
                       />
@@ -1114,7 +1223,7 @@ export default function ReaderScreen({ navigation, route }) {
               ) : (
                 <Text style={[styles.normalText, { color: theme.colors.text }]}>
                   {targetLanguage && passage
-                    ? passage
+                    ? renderTappableSentences()
                     : isLoading
                       ? "Loading..."
                       : ""}
@@ -1136,6 +1245,18 @@ export default function ReaderScreen({ navigation, route }) {
               lastScrolledWord.current = null;
               setIsAutoScrollEnabled((enabled) => !enabled);
             }}
+          />
+        )}
+        {selectedSentence && (
+          <SentenceSheet
+            sentence={selectedSentence.text}
+            language={targetLanguage}
+            userId={userId}
+            voice={
+              targetLanguage === "Chinese" ? speechVoice.current : undefined
+            }
+            isDarkMode={isDarkMode}
+            onClose={() => setSelectedSentence(null)}
           />
         )}
         {selectedWord && (
@@ -1425,6 +1546,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     borderRadius: 6,
     backgroundColor: "#BEE7F7",
+  },
+
+  selectedSentenceWord: {
+    borderRadius: 6,
+    backgroundColor: "#FFE9A8",
+  },
+
+  selectedSentenceText: {
+    backgroundColor: "#FFE9A8",
+    color: "#203B32",
+  },
+
+  spokenSentenceText: {
+    backgroundColor: "#BEE7F7",
+    color: "#203B32",
   },
 
   wordStatus1: {

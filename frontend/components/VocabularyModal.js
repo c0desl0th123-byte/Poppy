@@ -15,6 +15,7 @@ import {
 import {
   getMandarinWordDefinition,
   getJapaneseWordDefinition,
+  getKoreanWordDefinition,
   recordVocabularyLookup,
 } from "../util/http";
 import { useTheme } from "../theme/ThemeContext";
@@ -60,6 +61,44 @@ export default function VocabularyModal({
     setDefinition(null);
 
     const timer = setTimeout(async () => {
+      if (language === "Korean") {
+        // Look the word up first: vocabulary is saved under its dictionary
+        // form (학교에서 → 학교), which only the dictionary knows.
+        let result = null;
+        try {
+          result = await getKoreanWordDefinition(word);
+          if (
+            typeof result?.matchedWord !== "string" ||
+            !Array.isArray(result.entries) ||
+            result.entries.length === 0 ||
+            result.entries.some(
+              (entry) =>
+                !entry ||
+                typeof entry.word !== "string" ||
+                !Array.isArray(entry.definitions) ||
+                entry.definitions.some((meaning) => typeof meaning !== "string"),
+            )
+          ) {
+            throw new Error("The dictionary returned an invalid response.");
+          }
+          if (isCurrent) setDefinition(result);
+        } catch (error) {
+          result = null;
+          if (isCurrent) setErrorMessage(error.message);
+        }
+        if (!isCurrent) return;
+        const savedWord = result?.matchedWord ?? word;
+        try {
+          const lookup = await recordVocabularyLookup(userId, savedWord, language);
+          if (isCurrent) onLookup?.(savedWord, lookup?.statusLevel);
+        } catch {
+          if (isCurrent) setLookupError("Unable to save vocabulary lookup.");
+        } finally {
+          if (isCurrent) setIsLoading(false);
+        }
+        return;
+      }
+
       if (language === "Japanese") {
         const [dictionaryResult, lookupResult] = await Promise.allSettled([
           getJapaneseWordDefinition(word),
@@ -235,10 +274,22 @@ export default function VocabularyModal({
                 {language === "Japanese"
                   ? definition?.entries?.[0]?.readings?.join(", ") ||
                     (isLoading ? "Looking up..." : "No reading")
-                  : definition?.formattedPinyin ||
-                    (isLoading ? "Looking up..." : "No pinyin")}
+                  : language === "Korean"
+                    ? definition?.entries?.[0]?.romanization ||
+                      (isLoading ? "Looking up..." : "No romanization")
+                    : definition?.formattedPinyin ||
+                      (isLoading ? "Looking up..." : "No pinyin")}
               </Text>
             </View>
+            {language === "Korean" && definition?.entries?.[0]?.partOfSpeech && (
+              <View
+                style={[styles.chip, { backgroundColor: colors.greenPastel }]}
+              >
+                <Text style={[styles.categoryText, { color: colors.text }]}>
+                  {definition.entries[0].partOfSpeech.toUpperCase()}
+                </Text>
+              </View>
+            )}
             {language === "Chinese" && (
               <View
                 style={[styles.chip, { backgroundColor: colors.greenPastel }]}
@@ -274,6 +325,36 @@ export default function VocabularyModal({
                 >
                   Looking up meaning...
                 </Text>
+              ) : language === "Korean" && definition?.entries?.length ? (
+                <>
+                  {definition.matchedWord !== word && (
+                    <Text
+                      style={[
+                        styles.definition,
+                        { color: colors.textSecondary },
+                      ]}
+                    >
+                      Dictionary form: {definition.matchedWord}
+                    </Text>
+                  )}
+                  {definition.entries.map((entry, index) => (
+                    <View key={`${entry.word}-${index}`} style={styles.japaneseEntry}>
+                      {definition.entries.length > 1 && (
+                        <Text style={[styles.japaneseEntryTitle, { color: colors.textSecondary }]}>
+                          {entry.word}
+                          {entry.partOfSpeech ? ` (${entry.partOfSpeech})` : ""}
+                        </Text>
+                      )}
+                      {entry.definitions.map((meaning, meaningIndex) => (
+                        <View key={meaningIndex} style={styles.japaneseSense}>
+                          <Text style={[styles.japaneseMeaning, { color: colors.text }]}>
+                            {meaningIndex + 1}.{"  "}{meaning}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  ))}
+                </>
               ) : language === "Japanese" && definition?.entries?.length ? (
                 <>
                   {definition.matchedWord !== word && (

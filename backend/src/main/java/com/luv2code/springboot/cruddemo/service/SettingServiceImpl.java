@@ -29,6 +29,11 @@ public class SettingServiceImpl implements SettingService {
 
 	@Override
 	public Settings create(SettingsDto theSettings) {
+		// One settings row per user: a repeated create returns the existing row.
+		Settings existing = settingsRepository.findByUserIdEntity(theSettings.getUser_id());
+		if (existing != null) {
+			return existing;
+		}
 		Settings settings = new Settings();
 		settings.setUser_id(theSettings.getUser_id());
 		settings.setDarkmode(Boolean.TRUE.equals(theSettings.getDarkmode()));

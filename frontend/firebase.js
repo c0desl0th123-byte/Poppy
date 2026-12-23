@@ -1,6 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getApp, getApps, initializeApp } from "firebase/app";
-import { getFirestore } from "firebase/firestore";
 import {
   getAuth,
   getReactNativePersistence,
@@ -26,7 +25,6 @@ export const isFirebaseConfigured = [
 
 let app = null;
 let auth = null;
-let db = null;
 
 if (isFirebaseConfigured) {
   app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);

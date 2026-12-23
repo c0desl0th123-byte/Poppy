@@ -13,12 +13,23 @@ import {
   useAudioPlayer,
   useAudioPlayerStatus,
 } from "expo-audio";
+import { APP_AUDIO_MODE, lockScreenMetadata } from "../util/audioMode";
 import { useAuth } from "../context/AuthContext";
+import { useTheme } from "../theme/ThemeContext";
+import { recordListeningTime } from "../util/http";
+import { localDateString } from "../util/reviewQueue";
 
 const PodcastPlaybackContext = createContext(null);
 const STORAGE_KEY_PREFIX = "@poppy/podcast-mini-player/";
 const PROGRESS_KEY_PREFIX = "@poppy/podcast-progress/";
 let storageWrites = Promise.resolve();
+// Listening time is sent in batches: every FLUSH_AFTER_MS of play, and
+// whenever playback pauses or the app leaves the foreground.
+const FLUSH_AFTER_MS = 30 * 1000;
+// Status updates arrive every 500 ms while playing; a longer gap means the
+// app was suspended, and only this much of it is counted.
+const MAX_TICK_MS = 2000;
+const MAX_REPORT_SECONDS = 3600;
 
 function progressKey(userId, episodeUrl) {
   return `${PROGRESS_KEY_PREFIX}${encodeURIComponent(userId)}/${encodeURIComponent(episodeUrl)}`;
@@ -32,7 +43,11 @@ function queueStorageWrite(operation, description = "podcast mini player") {
 
 export function PodcastPlaybackProvider({ children }) {
   const { user } = useAuth();
+  const { backendUserId } = useTheme();
   const userId = user?.uid;
+  const backendUserIdRef = useRef(backendUserId);
+  backendUserIdRef.current = backendUserId;
+  const listeningRef = useRef({ sample: null, pendingMs: 0, day: null });
   const player = useAudioPlayer(null, { updateInterval: 500 });
   const status = useAudioPlayerStatus(player);
   const currentAudioUrlRef = useRef(null);
@@ -61,6 +76,28 @@ export function PodcastPlaybackProvider({ children }) {
       ),
       "podcast progress",
     );
+  }, []);
+
+  // Sends the listening time gathered so far. On failure it is kept and sent
+  // with the next batch, as long as it is still the same day.
+  const flushListening = useCallback((accountId = backendUserIdRef.current) => {
+    const listening = listeningRef.current;
+    const backendId = accountId;
+    const seconds = Math.min(
+      MAX_REPORT_SECONDS,
+      Math.floor(listening.pendingMs / 1000),
+    );
+    if (!backendId || !listening.day || seconds < 1) return;
+
+    const day = listening.day;
+    listening.pendingMs -= seconds * 1000;
+    recordListeningTime(backendId, day, seconds).catch((error) => {
+      console.warn("Unable to save listening time:", error);
+      // Only put it back if this is still the same account's tracker.
+      if (listeningRef.current === listening && listening.day === day) {
+        listening.pendingMs += seconds * 1000;
+      }
+    });
   }, []);
 
   const getSavedProgress = useCallback(async (episodeUrls) => {
@@ -111,9 +148,13 @@ export function PodcastPlaybackProvider({ children }) {
 
           replacedStatusRef.current = statusRef.current;
           player.replace(podcast.episode.episodeUrl);
+          player.setActiveForLockScreen(
+            true,
+            lockScreenMetadata(podcast.channel, podcast.episode),
+          );
           currentAudioUrlRef.current = podcast.episode.episodeUrl;
           setSavedPodcast({ userId, podcast });
-          setAudioModeAsync({ playsInSilentMode: true }).catch((error) => {
+          setAudioModeAsync(APP_AUDIO_MODE).catch((error) => {
             console.warn("Unable to configure podcast audio playback:", error);
           });
         } catch (error) {
@@ -167,12 +208,63 @@ export function PodcastPlaybackProvider({ children }) {
     }
   }, [currentProgress, status.playing, status.didJustFinish, saveProgress]);
 
+  // Counts real playing time: wall-clock time between status updates while
+  // the audio is playing and its position moves forward. Seeking or a paused
+  // player adds nothing.
+  useEffect(() => {
+    const listening = listeningRef.current;
+    const now = Date.now();
+    const url = currentAudioUrlRef.current;
+    const previous = listening.sample;
+    listening.sample = {
+      time: now,
+      playing: status.playing,
+      position: status.currentTime,
+      url,
+    };
+
+    if (
+      previous?.playing &&
+      status.playing &&
+      previous.url === url &&
+      status.currentTime > previous.position
+    ) {
+      const today = localDateString();
+      if (listening.day !== today) {
+        flushListening();
+        listening.day = today;
+        listening.pendingMs = 0;
+      }
+      listening.pendingMs += Math.min(now - previous.time, MAX_TICK_MS);
+    }
+
+    if (
+      listening.pendingMs >= FLUSH_AFTER_MS ||
+      (previous?.playing && !status.playing)
+    ) {
+      flushListening();
+    }
+  }, [status, flushListening]);
+
+  // When the account changes, send what the previous account listened to and
+  // start a fresh tracker for the next one.
+  useEffect(() => {
+    const accountId = backendUserId;
+    return () => {
+      flushListening(accountId);
+      listeningRef.current = { sample: null, pendingMs: 0, day: null };
+    };
+  }, [backendUserId, flushListening]);
+
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state !== "active") saveProgress(progressRef.current);
+      if (state !== "active") {
+        saveProgress(progressRef.current);
+        flushListening();
+      }
     });
     return () => subscription.remove();
-  }, [saveProgress]);
+  }, [saveProgress, flushListening]);
 
   const loadEpisode = useCallback(
     (channel, episode) => {
@@ -193,6 +285,8 @@ export function PodcastPlaybackProvider({ children }) {
         player.replace(audioUrl);
         currentAudioUrlRef.current = audioUrl;
       }
+      // Lock-screen and Control Center controls while playing in the background.
+      player.setActiveForLockScreen(true, lockScreenMetadata(channel, episode));
 
       const podcast = { channel, episode };
       setSavedPodcast((current) =>
@@ -214,6 +308,7 @@ export function PodcastPlaybackProvider({ children }) {
   const clearEpisode = useCallback(() => {
     changeRef.current += 1;
     saveProgress(progressRef.current);
+    flushListening();
     progressRef.current = null;
     player.pause();
     player.clearLockScreenControls();
@@ -224,7 +319,7 @@ export function PodcastPlaybackProvider({ children }) {
         AsyncStorage.removeItem(STORAGE_KEY_PREFIX + userId),
       );
     }
-  }, [player, userId, saveProgress]);
+  }, [player, userId, saveProgress, flushListening]);
 
   return (
     <PodcastPlaybackContext.Provider

@@ -12,9 +12,16 @@ import {
   View,
 } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import * as Notifications from "expo-notifications";
 import { useFocusEffect } from "@react-navigation/native";
+import ReminderTimePicker from "../components/ReminderTimePicker";
 import { useTheme } from "../theme/ThemeContext";
+import {
+  DEFAULT_REMINDER_TIME,
+  formatReminderTime,
+  requestReminderPermission,
+  setPracticeReminderTime,
+  syncPracticeReminder,
+} from "../util/practiceReminder";
 import useOnboardingSwipeBackToLogin from "../util/useOnboardingSwipeBackToLogin";
 
 export default function OnboardingReminderScreen({ navigation, route }) {
@@ -22,6 +29,7 @@ export default function OnboardingReminderScreen({ navigation, route }) {
   const { theme } = useTheme();
   const [errorMessage, setErrorMessage] = useState(null);
   const [isRequestingPermission, setIsRequestingPermission] = useState(false);
+  const [reminderTime, setReminderTime] = useState(DEFAULT_REMINDER_TIME);
   const contentOpacity = useRef(new Animated.Value(0)).current;
   const contentOffset = useRef(new Animated.Value(20)).current;
 
@@ -54,16 +62,8 @@ export default function OnboardingReminderScreen({ navigation, route }) {
     setErrorMessage(null);
 
     try {
-      let permission = await Notifications.getPermissionsAsync();
-      if (permission.status !== "granted" && permission.canAskAgain) {
-        permission = await Notifications.requestPermissionsAsync({
-          ios: {
-            allowAlert: true,
-            allowBadge: true,
-            allowSound: true,
-          },
-        });
-      }
+      await setPracticeReminderTime(reminderTime);
+      const permission = await requestReminderPermission();
 
       if (permission.status !== "granted" && !permission.canAskAgain) {
         Alert.alert(
@@ -89,7 +89,11 @@ export default function OnboardingReminderScreen({ navigation, route }) {
         return;
       }
 
-      continueToBenefits(permission.status === "granted");
+      const granted = permission.status === "granted";
+      // Schedule now rather than waiting for the first Home visit, so the
+      // reminder is in place even before the account is created.
+      if (granted) await syncPracticeReminder(true);
+      continueToBenefits(granted);
     } catch (error) {
       setErrorMessage(
         error.message || "Unable to request notification access.",
@@ -171,10 +175,19 @@ export default function OnboardingReminderScreen({ navigation, route }) {
               <View style={styles.speechBubble}>
                 <View style={styles.speechBubbleTail} />
                 <Text style={styles.speechBubbleText}>
-                  I’ll remind you to practice so it becomes a habit!
+                  I’ll remind you to practice so it becomes a habit! What time
+                  suits you best?
                 </Text>
               </View>
             </View>
+          </View>
+
+          <View style={styles.timeSection}>
+            <Text style={styles.timeLabel}>Remind me every day at</Text>
+            <ReminderTimePicker
+              value={reminderTime}
+              onChange={setReminderTime}
+            />
           </View>
 
           {errorMessage ? (
@@ -196,10 +209,10 @@ export default function OnboardingReminderScreen({ navigation, route }) {
               onPress={requestPracticeReminder}
               disabled={isRequestingPermission}
               accessibilityRole="button"
-              accessibilityLabel="Remind me to practice"
+              accessibilityLabel={`Remind me to practice at ${formatReminderTime(reminderTime)}`}
             >
               <Text style={[styles.reminderButtonText, { color: "#203B32" }]}>
-                REMIND ME TO PRACTICE
+                REMIND ME AT {formatReminderTime(reminderTime)}
               </Text>
             </TouchableOpacity>
           </View>
@@ -290,6 +303,17 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 22,
     fontWeight: "800",
+  },
+  timeSection: {
+    marginTop: 8,
+    marginHorizontal: 24,
+  },
+  timeLabel: {
+    marginBottom: 8,
+    color: "#203B32",
+    fontSize: 15,
+    fontWeight: "800",
+    textAlign: "center",
   },
   errorMessage: {
     marginHorizontal: 24,

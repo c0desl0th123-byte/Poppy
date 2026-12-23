@@ -33,6 +33,22 @@ public class JapaneseSegmentationService {
         return baseForm == null || baseForm.isBlank() || baseForm.equals("*") ? null : baseForm;
     }
 
+    /** Splits text into Kuromoji tokens, keeping the text between tokens, so the parts join back to the text. */
+    public List<String> segmentText(String text) {
+        List<String> result = new ArrayList<>();
+        int position = 0;
+        for (Token token : tokenizer.tokenize(text)) {
+            int start = token.getPosition();
+            String word = token.getSurface();
+            if (start < position || !text.startsWith(word, start)) continue;
+            if (start > position) result.add(text.substring(position, start));
+            result.add(word);
+            position = start + word.length();
+        }
+        if (position < text.length()) result.add(text.substring(position));
+        return result;
+    }
+
     @Transactional(readOnly = true)
     public List<JapaneseSegmentedWordDto> segmentPassage(long passageId) {
         String text = passageRepository.findById(passageId)

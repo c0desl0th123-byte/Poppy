@@ -40,6 +40,7 @@ public class AccountDeletionDataService {
             deleteByUserId("story_like_japanese", userId);
             deleteByUserId("story_like_korean", userId);
             deleteByUserId("recent_history", userId);
+            deleteByUserId("user_listening_day", userId);
         }
 
         jdbcTemplate.update(

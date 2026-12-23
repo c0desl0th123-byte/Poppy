@@ -1,8 +1,35 @@
 import axios from "axios";
 import { File, Paths } from "expo-file-system";
+import { auth } from "../firebase";
 
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 const NODE_BACKEND_URL = process.env.EXPO_PUBLIC_NODE_BACKEND_URL;
+
+// Attach the signed-in user's Firebase ID token to every request to Poppy's own
+// backends. Requests to other hosts (iTunes, podcast feeds) are left untouched.
+const OWN_BACKENDS = [BACKEND_URL, NODE_BACKEND_URL]
+  .filter((url) => typeof url === "string" && url.trim())
+  .map((url) => url.trim().replace(/\/$/, ""));
+
+function isOwnBackend(url) {
+  return (
+    typeof url === "string" &&
+    OWN_BACKENDS.some((base) => url === base || url.startsWith(`${base}/`))
+  );
+}
+
+axios.interceptors.request.use(async (config) => {
+  const currentUser = auth?.currentUser;
+  if (!currentUser || !isOwnBackend(config.url)) return config;
+  if (config.headers?.has?.("Authorization")) return config;
+  const idToken = await currentUser.getIdToken();
+  if (typeof config.headers?.set === "function") {
+    config.headers.set("Authorization", `Bearer ${idToken}`);
+  } else {
+    config.headers = { ...config.headers, Authorization: `Bearer ${idToken}` };
+  }
+  return config;
+});
 
 export async function requestRecentHistory(kind, userId, item) {
   try {
@@ -18,7 +45,6 @@ export async function requestRecentHistory(kind, userId, item) {
     return response.data;
   } catch (error) {
     if (axios.isAxiosError(error)) {
-      console.log("@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@");
       console.error("Axios error:", error);
       const status = error.response?.status;
       throw new Error(
@@ -57,13 +83,15 @@ export async function getRandomQuote() {
   }
 }
 
-export async function getAllPassage() {
+// Stories in one language: the shared library plus the user's own imports.
+export async function getAllPassage(language) {
   try {
-    const response = await axios.get(BACKEND_URL + "/passages");
+    const response = await axios.get(BACKEND_URL + "/passages", {
+      params: language ? { language } : undefined,
+    });
     return response.data;
   } catch (error) {
     if (axios.isAxiosError(error)) {
-      W;
       const status = error.response?.status;
       const message = status
         ? `Failed to load passages (HTTP ${status}).`
@@ -135,6 +163,7 @@ export async function createPassageFromText({
   imageUrl,
   passage,
   userId,
+  language,
 }) {
   try {
     const response = await axios.post(`${BACKEND_URL}/passage`, {
@@ -142,6 +171,7 @@ export async function createPassageFromText({
       imageUrl,
       passage,
       userId,
+      language,
     });
     return response.data;
   } catch (error) {
@@ -235,6 +265,34 @@ export async function getSegementedPassageWithFuriganaById(id, userId) {
   }
 }
 
+export async function getSegmentedPassageWithRomanizationById(id, userId) {
+  try {
+    const response = await axios.get(
+      `${BACKEND_URL}/korean-passage/${id}/segmented-with-romanization`,
+      { params: userId ? { userId } : undefined },
+    );
+    return response.data;
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      const status = error.response?.status;
+      const message = status
+        ? `Failed to load segmented passage with romanization (HTTP ${status}).`
+        : "Unable to connect to the passage server.";
+
+      throw new Error(message, { cause: error });
+    }
+
+    throw error;
+  }
+}
+
+// Text-to-speech language for a learning language.
+export function speechLanguage(language) {
+  if (language === "Japanese") return "ja-JP";
+  if (language === "Korean") return "ko-KR";
+  return "zh-CN";
+}
+
 export function vocabularyLanguage(settings) {
   const language = settings?.targetlanguage ?? "";
   if (/japanese/i.test(language)) return "Japanese";
@@ -265,10 +323,6 @@ export async function getUserVocabulary(userId, language) {
     return response.data;
   } catch (error) {
     if (axios.isAxiosError(error)) {
-      console.log("@@@@@@@@@@@@@@@@@@@@@@@@");
-      console.log(userId);
-      console.log(language);
-      console.log(error);
       const status = error.response?.status;
       const message = status
         ? `Failed to load vocabulary (HTTP ${status}).`
@@ -295,6 +349,88 @@ export async function updateVocabularyStatus(
     { params: { language } },
   );
   return response.data;
+}
+
+// Records one flashcard answer and returns the word with its new review date.
+// `today` is the learner's local date (YYYY-MM-DD) so the schedule follows
+// their calendar, not the server's.
+export async function reviewVocabularyWord(
+  userId,
+  word,
+  remembered,
+  today,
+  language,
+) {
+  const response = await axios.post(
+    `${BACKEND_URL}/users/${userId}/vocabulary/${encodeURIComponent(
+      word,
+    )}/review`,
+    { remembered, today },
+    { params: { language } },
+  );
+  return response.data;
+}
+
+// Adds podcast listening time to the learner's day (their local date).
+export async function recordListeningTime(userId, day, seconds) {
+  const response = await axios.post(
+    `${BACKEND_URL}/users/${userId}/listening`,
+    { day, seconds },
+  );
+  return response.data;
+}
+
+// Today's listening time plus totals for the last seven days.
+export async function getActivitySummary(userId, today) {
+  try {
+    const response = await axios.get(
+      `${BACKEND_URL}/users/${userId}/activity-summary`,
+      { params: { today } },
+    );
+    return response.data;
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      const status = error.response?.status;
+      throw new Error(
+        status
+          ? `Failed to load your weekly summary (HTTP ${status}).`
+          : "Unable to connect to the server for your weekly summary.",
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+}
+
+// Translates one reader sentence into the user's native language. `language`
+// is the passage language (Chinese, Japanese or Korean).
+export async function translateSentence(userId, text, language) {
+  try {
+    const response = await axios.post(
+      `${BACKEND_URL}/users/${userId}/translations`,
+      { text, language },
+    );
+    return response.data;
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      const status = error.response?.status;
+      // The backend sends its message as the plain-text body; for these
+      // statuses it is written for learners.
+      const data = error.response?.data;
+      const serverMessage =
+        typeof data === "string" ? data.trim() : data?.message;
+      if (serverMessage && [400, 429, 502, 503].includes(status)) {
+        throw new Error(serverMessage, { cause: error });
+      }
+      throw new Error(
+        status
+          ? `Couldn't translate this sentence (HTTP ${status}).`
+          : "Couldn't reach the server to translate this sentence.",
+        { cause: error },
+      );
+    }
+    throw error;
+  }
 }
 
 export async function updateVocabularyFavorite(
@@ -359,6 +495,65 @@ export async function getJapaneseWordDefinition(word) {
       const message =
         status === 404
           ? "No Japanese dictionary entry found for this word."
+          : status
+          ? `Failed to load the dictionary entry (HTTP ${status}).`
+          : "Unable to connect to the dictionary server.";
+      throw new Error(message, { cause: error });
+    }
+    throw error;
+  }
+}
+
+// Splits each transcript line into words. The words of a line join back to the
+// line, so the caller can render them in place of the plain text.
+export async function segmentTranscriptTexts(texts, language) {
+  try {
+    const response = await axios.post(
+      `${BACKEND_URL}/podcasts/transcript/segments`,
+      { texts, language },
+    );
+    if (
+      !Array.isArray(response.data) ||
+      response.data.length !== texts.length ||
+      response.data.some(
+        (words, index) =>
+          !Array.isArray(words) ||
+          words.some((word) => typeof word !== "string") ||
+          (words.length > 0 && words.join("") !== texts[index]),
+      )
+    ) {
+      throw new Error("The segmentation service returned an invalid response.");
+    }
+    return response.data;
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      const status = error.response?.status;
+      throw new Error(
+        status
+          ? `Failed to split the transcript into words (HTTP ${status}).`
+          : "Unable to connect to the passage server.",
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+}
+
+// Resolves to { requestedWord, matchedWord, entries: [{ word, romanization,
+// partOfSpeech, definitions }] }; matchedWord is the dictionary form
+// (학교에서 → 학교).
+export async function getKoreanWordDefinition(word) {
+  try {
+    const response = await axios.get(`${BACKEND_URL}/koreanDictionary`, {
+      params: { word },
+    });
+    return response.data;
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      const status = error.response?.status;
+      const message =
+        status === 404
+          ? "No Korean dictionary entry found for this word."
           : status
           ? `Failed to load the dictionary entry (HTTP ${status}).`
           : "Unable to connect to the dictionary server.";
@@ -1086,18 +1281,16 @@ export async function createUserProfile(userProfile) {
 
 export async function getUserProfileByFirebaseUid(firebaseUid) {
   try {
-    console.log(BACKEND_URL);
     const response = await axios.get(
       `${BACKEND_URL}/users/firebase/${encodeURIComponent(firebaseUid)}`,
     );
-    console.log(response);
     return response.data;
   } catch (error) {
     if (axios.isAxiosError(error)) {
       const status = error.response?.status;
       const message = status
         ? `Failed to load your profile (HTTP ${status}).`
-        : "Unable to connect to the profile server1.";
+        : "Unable to connect to the profile server.";
 
       throw new Error(message, { cause: error });
     }

@@ -1,5 +1,6 @@
 package com.luv2code.springboot.cruddemo.service;
 
+import com.luv2code.springboot.cruddemo.dto.CreatedPassageDto;
 import com.luv2code.springboot.cruddemo.dto.PassageDto;
 import com.luv2code.springboot.cruddemo.dto.PassageOnlyDto;
 import com.luv2code.springboot.cruddemo.dto.PassageTitleOnlyDto;
@@ -11,14 +12,13 @@ import java.util.List;
 public interface PassageService {
 //    List<Passage> findAll();
 
-    List<PassageTitleOnlyDto> findAllTitleOnly();
 
     PassageOnlyDto findById(long theId, String language);
     List<String> getSegmentedPassageBy(int theId);
     List<SegmentedWordDto> getSegmentedPassageWithPinyin(int theId);
     List<SegmentedWordDto> getSegmentedPassageWithPinyin(int theId, Long userId);
 
-    Passage create(PassageDto thePassage);
+    CreatedPassageDto create(PassageDto thePassage);
 
     Passage update(PassageDto thePassage);
 

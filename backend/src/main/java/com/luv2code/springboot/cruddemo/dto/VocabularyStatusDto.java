@@ -1,5 +1,6 @@
 package com.luv2code.springboot.cruddemo.dto;
 
+import java.time.LocalDate;
 import java.util.List;
 
 public record VocabularyStatusDto(
@@ -9,6 +10,8 @@ public record VocabularyStatusDto(
         List<String> definitions,
         Integer statusLevel,
         Integer lookupCount,
-        boolean favorite
+        boolean favorite,
+        LocalDate nextReviewOn,
+        Integer reviewIntervalDays
 ) {
 }

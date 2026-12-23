@@ -15,21 +15,6 @@ export const profilePictures = [
     source: require("../assets/images/masot/poppy_podcast.png"),
   },
   {
-    uri: "poppy-mascot://poppy_superman",
-    label: "Superman",
-    source: require("../assets/images/masot/poppy_superman.png"),
-  },
-  {
-    uri: "poppy-mascot://poppy_wonderwoman",
-    label: "Wonder Woman",
-    source: require("../assets/images/masot/poppy_wonderwoman.png"),
-  },
-  {
-    uri: "poppy-mascot://poppy_batman",
-    label: "Batman",
-    source: require("../assets/images/masot/poppy_batman.png"),
-  },
-  {
     uri: "poppy-mascot://poppy_keepstreak",
     label: "Keep streak",
     source: require("../assets/images/masot/poppy_keepstreak.png"),

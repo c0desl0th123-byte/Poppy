@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -15,7 +15,12 @@ import {
 } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { setAudioModeAsync } from "expo-audio";
-import { getPodcastEpisodeTranscriptOrGenerate } from "../util/http";
+import { APP_AUDIO_MODE } from "../util/audioMode";
+import {
+  getPodcastEpisodeTranscriptOrGenerate,
+  segmentTranscriptTexts,
+} from "../util/http";
+import VocabularyModal from "../components/VocabularyModal";
 import { usePodcastPlayback } from "../components/PodcastPlaybackContext";
 import { useTheme } from "../theme/ThemeContext";
 import { useAuth } from "../context/AuthContext";
@@ -23,6 +28,22 @@ import { recordRecentPodcast } from "../util/recentHistory";
 
 const SEEK_INTERVAL_SECONDS = 15;
 const TAP_MOVE_TOLERANCE = 5;
+const LOOKUP_WORD_PATTERN = /[\p{L}\p{N}]/u;
+
+// The dictionaries cover Chinese, Japanese and Korean; pick one from the
+// transcript's script.
+function detectTranscriptLanguage(cues) {
+  const text = cues.map((cue) => cue.text).join("");
+  const kanaCount = (text.match(/[\u3040-\u30ff]/g) || []).length;
+  const hanCount = (text.match(/\p{Script=Han}/gu) || []).length;
+  const hangulCount = (text.match(/\p{Script=Hangul}/gu) || []).length;
+  if (kanaCount > 0 && kanaCount >= (kanaCount + hanCount) * 0.05) {
+    return "Japanese";
+  }
+  if (hangulCount > 0 && hangulCount >= hanCount) return "Korean";
+  if (hanCount > 0) return "Chinese";
+  return null;
+}
 
 function formatTime(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
@@ -33,7 +54,7 @@ function formatTime(seconds) {
 }
 
 export default function PodcastPlayerScreen({ navigation, route }) {
-  const { theme, isDarkMode } = useTheme();
+  const { theme, isDarkMode, backendUserId } = useTheme();
   const { user } = useAuth();
   const itemBackground = isDarkMode ? "#000000" : "#FFFFFF";
   const channel = route.params?.channel;
@@ -110,6 +131,14 @@ const scrubResponder = useRef(
   const [transcriptViewportHeight, setTranscriptViewportHeight] = useState(0);
   const transcriptScrollRef = useRef(null);
   const transcriptCueLayouts = useRef({});
+  // Words of each cue, in cue order; null until segmented (cues show as plain text).
+  const [transcriptWords, setTranscriptWords] = useState(null);
+  const [selectedWord, setSelectedWord] = useState(null);
+  const resumeAfterLookupRef = useRef(false);
+  const transcriptLanguage = useMemo(
+    () => detectTranscriptLanguage(transcriptCues),
+    [transcriptCues],
+  );
 
   useEffect(() => () => unlockPageScroll(), []);
 
@@ -156,7 +185,7 @@ const scrubResponder = useRef(
   useEffect(() => {
     let isCurrent = true;
 
-    setAudioModeAsync({ playsInSilentMode: true }).catch((error) => {
+    setAudioModeAsync(APP_AUDIO_MODE).catch((error) => {
       if (isCurrent) {
         setAudioModeError(
           error instanceof Error
@@ -216,6 +245,47 @@ const scrubResponder = useRef(
       isCurrent = false;
     };
   }, [channel?.feedUrl, audioUrl, episode?.trackName]);
+
+  useEffect(() => {
+    setTranscriptWords(null);
+    if (!transcriptLanguage || transcriptCues.length === 0) return;
+    let isCurrent = true;
+    segmentTranscriptTexts(
+      transcriptCues.map((cue) => cue.text),
+      transcriptLanguage,
+    )
+      .then((words) => {
+        if (isCurrent) setTranscriptWords(words);
+      })
+      .catch((error) => {
+        // The transcript stays readable as plain text; only lookups are lost.
+        console.warn("Unable to split the transcript into words:", error);
+      });
+    return () => {
+      isCurrent = false;
+    };
+  }, [transcriptCues, transcriptLanguage]);
+
+  function openWordLookup(word, cueIndex, wordIndex) {
+    if (selectedWord) return;
+    resumeAfterLookupRef.current = status.playing;
+    if (status.playing) player.pause();
+    setSelectedWord({ word, cueIndex, wordIndex });
+  }
+
+  function closeWordLookup() {
+    setSelectedWord(null);
+    if (resumeAfterLookupRef.current) {
+      resumeAfterLookupRef.current = false;
+      try {
+        player.play();
+      } catch (error) {
+        setPlaybackError(
+          error instanceof Error ? error.message : "Unable to resume playback.",
+        );
+      }
+    }
+  }
 
   const duration =
     status.duration > 0
@@ -421,7 +491,32 @@ const scrubResponder = useRef(
                       index === activeCueIndex && styles.activeTranscriptCue,
                     ]}
                   >
-                    {cue.text}
+                    {transcriptWords?.[index]?.length
+                      ? transcriptWords[index].map((word, wordIndex) =>
+                          LOOKUP_WORD_PATTERN.test(word) ? (
+                            <Text
+                              key={wordIndex}
+                              onPress={() =>
+                                openWordLookup(word, index, wordIndex)
+                              }
+                              accessibilityRole="button"
+                              accessibilityLabel={`Look up ${word}`}
+                              style={
+                                selectedWord?.cueIndex === index &&
+                                selectedWord?.wordIndex === wordIndex && [
+                                  styles.selectedTranscriptWord,
+                                  { backgroundColor: theme.colors.primary },
+                                  { color: theme.colors.primaryText },
+                                ]
+                              }
+                            >
+                              {word}
+                            </Text>
+                          ) : (
+                            <Text key={wordIndex}>{word}</Text>
+                          ),
+                        )
+                      : cue.text}
                   </Text>
                 ))}
               </ScrollView>
@@ -680,6 +775,14 @@ const scrubResponder = useRef(
             </Text>
           ) : null}
         </ScrollView>
+        {selectedWord && (
+          <VocabularyModal
+            word={selectedWord.word}
+            language={transcriptLanguage}
+            userId={backendUserId ?? undefined}
+            onClose={closeWordLookup}
+          />
+        )}
       </SafeAreaView>
     </ImageBackground>
   );
@@ -755,6 +858,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   activeTranscriptCue: { fontSize: 26, fontWeight: "900", lineHeight: 36 },
+  selectedTranscriptWord: { borderRadius: 4 },
   transcriptMessage: {
     flex: 1,
     alignItems: "center",

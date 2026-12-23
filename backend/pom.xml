@@ -28,7 +28,20 @@
 	</scm>
 	<properties>
 		<java.version>25</java.version>
+		<anthropic-java.version>3.27.0</anthropic-java.version>
+		<aws-sdk.version>2.61.6</aws-sdk.version>
 	</properties>
+	<dependencyManagement>
+		<dependencies>
+			<dependency>
+				<groupId>software.amazon.awssdk</groupId>
+				<artifactId>bom</artifactId>
+				<version>${aws-sdk.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
 	<dependencies>
 		<dependency>
 			<groupId>org.springdoc</groupId>
@@ -91,6 +104,22 @@
 			<groupId>com.atilika.kuromoji</groupId>
 			<artifactId>kuromoji-ipadic</artifactId>
 			<version>0.9.0</version>
+		</dependency>
+		<!-- Korean morphological analysis (finds dictionary forms); bundles mecab-ko-dic. -->
+		<dependency>
+			<groupId>org.apache.lucene</groupId>
+			<artifactId>lucene-analysis-nori</artifactId>
+			<version>10.6.1</version>
+		</dependency>
+		<!-- Sentence translation: Claude or Amazon Translate, picked by translation.provider. -->
+		<dependency>
+			<groupId>com.anthropic</groupId>
+			<artifactId>anthropic-java</artifactId>
+			<version>${anthropic-java.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>software.amazon.awssdk</groupId>
+			<artifactId>translate</artifactId>
 		</dependency>
 	</dependencies>
 

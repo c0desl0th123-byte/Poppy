@@ -104,11 +104,10 @@ export default function ImportScreen({ navigation, route }) {
 
     try {
       setIsCapturing(true);
-      const photo = await cameraRef.current.takePictureAsync({
+      await cameraRef.current.takePictureAsync({
         quality: 0.8,
       });
 
-      console.log("Photo captured:", photo.uri);
       setShowCamera(false);
     } catch (error) {
       console.error("Failed to take picture:", error);

@@ -5,6 +5,7 @@ import com.luv2code.springboot.cruddemo.dao.JapanesePassageRepository;
 import com.luv2code.springboot.cruddemo.dao.KoreanPassageRepository;
 import com.luv2code.springboot.cruddemo.dao.PassageRepository;
 import com.luv2code.springboot.cruddemo.dao.UserPassageRepository;
+import com.luv2code.springboot.cruddemo.dto.CreatedPassageDto;
 import com.luv2code.springboot.cruddemo.dto.PassageDto;
 import com.luv2code.springboot.cruddemo.dto.PassageOnlyDto;
 import com.luv2code.springboot.cruddemo.dto.PassageTitleOnlyDto;
@@ -14,11 +15,13 @@ import com.luv2code.springboot.cruddemo.entity.UserPassage;
 import com.luv2code.springboot.cruddemo.exception.ResourceNotFoundException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 @Service
@@ -30,6 +33,7 @@ public class PassageServiceImpl implements PassageService {
     private UserPassageRepository userPassageRepository;
     private DictionaryService dictionaryService;
     private VocabularyProgressService vocabularyProgressService;
+    private JdbcTemplate jdbcTemplate;
 
     @Autowired
     public PassageServiceImpl(
@@ -38,18 +42,15 @@ public class PassageServiceImpl implements PassageService {
             KoreanPassageRepository theKoreanPassageRepository,
             UserPassageRepository theUserPassageRepository,
             DictionaryService theDictionaryService,
-            VocabularyProgressService theVocabularyProgressService) {
+            VocabularyProgressService theVocabularyProgressService,
+            JdbcTemplate theJdbcTemplate) {
+        jdbcTemplate = theJdbcTemplate;
         passageRepository = thePassageRepository;
         japanesePassageRepository = theJapanesePassageRepository;
         koreanPassageRepository = theKoreanPassageRepository;
         userPassageRepository = theUserPassageRepository;
         dictionaryService = theDictionaryService;
         vocabularyProgressService = theVocabularyProgressService;
-    }
-
-    @Override
-    public List<PassageTitleOnlyDto> findAllTitleOnly() {
-        return passageRepository.findAllTitleOnly();
     }
 
     @Override
@@ -154,7 +155,16 @@ public class PassageServiceImpl implements PassageService {
     }
 
     @Transactional
-    public Passage create(PassageDto thePassage){
+    public CreatedPassageDto create(PassageDto thePassage){
+        String language = thePassage.getLanguage() == null
+                ? "chinese" : thePassage.getLanguage().trim().toLowerCase(Locale.ROOT);
+        if (language.equals("japanese") || language.equals("korean")) {
+            return createInLanguageTable(thePassage, language);
+        }
+        if (!language.equals("chinese")) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Language must be Chinese, Japanese or Korean.");
+        }
 
         Passage passage = new Passage(0, thePassage.getPassage(), thePassage.getTitle(), thePassage.getImageUrl());
         passage.setSourceUrl(thePassage.getSourceUrl());
@@ -165,7 +175,29 @@ public class PassageServiceImpl implements PassageService {
             userPassageRepository.save(new UserPassage(thePassage.getUserId(), saved.getId()));
         }
 
-        return saved;
+        return new CreatedPassageDto(saved.getId(), saved.getTitle(), saved.getPassage(),
+                saved.getImageUrl(), "Chinese");
+    }
+
+    // Same tables and link as the Node URL importer (backend-nodejs/src/repositories).
+    private CreatedPassageDto createInLanguageTable(PassageDto thePassage, String language) {
+        Long id = jdbcTemplate.queryForObject(
+                "INSERT INTO " + language + "_passage (title, passage, image_url, source_url)"
+                        + " VALUES (?, ?, ?, ?) RETURNING id",
+                Long.class,
+                thePassage.getTitle(), thePassage.getPassage(),
+                thePassage.getImageUrl() == null || thePassage.getImageUrl().isBlank()
+                        ? null : thePassage.getImageUrl(),
+                thePassage.getSourceUrl());
+        if (thePassage.getUserId() != null) {
+            jdbcTemplate.update(
+                    "INSERT INTO user_" + language + "_passage (user_id, passage_id)"
+                            + " VALUES (?, ?) ON CONFLICT DO NOTHING",
+                    thePassage.getUserId(), id);
+        }
+        String displayLanguage = language.equals("japanese") ? "Japanese" : "Korean";
+        return new CreatedPassageDto(id, thePassage.getTitle(), thePassage.getPassage(),
+                thePassage.getImageUrl(), displayLanguage);
     }
 
     public Passage update(PassageDto thePassage){

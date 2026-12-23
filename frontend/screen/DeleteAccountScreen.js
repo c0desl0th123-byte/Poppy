@@ -4,6 +4,7 @@ import {
   ActivityIndicator,
   Alert,
   ImageBackground,
+  Platform,
   SafeAreaView,
   ScrollView,
   StyleSheet,
@@ -11,6 +12,8 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import * as AppleAuthentication from "expo-apple-authentication";
+import { revokeAccessToken } from "firebase/auth";
 import {
   cancelAccountDeletion,
   getAccountDeletionStatus,
@@ -21,7 +24,7 @@ import { useTheme } from "../theme/ThemeContext";
 
 export default function DeleteAccountScreen({ navigation }) {
   const { theme, isDarkMode } = useTheme();
-  const { user } = useAuth();
+  const { auth, user } = useAuth();
   const [deletionRequest, setDeletionRequest] = useState(null);
   const [isLoadingStatus, setIsLoadingStatus] = useState(true);
   const [isWorking, setIsWorking] = useState(false);
@@ -58,10 +61,40 @@ export default function DeleteAccountScreen({ navigation }) {
     };
   }, [user]);
 
+  // Apple requires apps to revoke Sign in with Apple tokens when an account is
+  // deleted. Returns false if the user dismissed the Apple prompt.
+  async function revokeAppleSignIn() {
+    const usesApple = user?.providerData?.some(
+      (provider) => provider.providerId === "apple.com",
+    );
+    if (!usesApple || Platform.OS !== "ios") return true;
+
+    let credential;
+    try {
+      credential = await AppleAuthentication.signInAsync({
+        requestedScopes: [],
+      });
+    } catch (error) {
+      if (error?.code === "ERR_REQUEST_CANCELED") return false;
+      throw error;
+    }
+    if (!credential.authorizationCode) {
+      throw new Error("Apple did not return an authorization code.");
+    }
+    await revokeAccessToken(auth, credential.authorizationCode);
+    return true;
+  }
+
   async function submitDeletionRequest() {
     setIsWorking(true);
     setErrorMessage("");
     try {
+      if (!(await revokeAppleSignIn())) {
+        setErrorMessage(
+          "Confirm with Apple to delete an account that uses Sign in with Apple.",
+        );
+        return;
+      }
       setDeletionRequest(await requestAccountDeletion(user));
     } catch (error) {
       setErrorMessage(error.message);

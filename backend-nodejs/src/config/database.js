@@ -5,7 +5,7 @@ const pool = new Pool({
   port: Number(process.env.DB_PORT || 5432),
   database: process.env.DB_NAME || "Poppy",
   user: process.env.DB_USER || "postgres",
-  password: process.env.DB_PASSWORD || "s9515650i",
+  password: process.env.DB_PASSWORD,
 });
 
 pool.on("error", (error) => {

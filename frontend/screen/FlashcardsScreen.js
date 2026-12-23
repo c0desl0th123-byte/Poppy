@@ -18,10 +18,12 @@ import * as Speech from "expo-speech";
 import {
   getUserVocabulary,
   getUserSettings,
+  reviewVocabularyWord,
+  speechLanguage,
   updateVocabularyFavorite,
-  updateVocabularyStatus,
   vocabularyLanguage,
 } from "../util/http";
+import { buildReviewQueue, localDateString } from "../util/reviewQueue";
 import { useTheme } from "../theme/ThemeContext";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 
@@ -75,7 +77,9 @@ export default function FlashcardsScreen({ navigation, route }) {
         const allEntries = await getUserVocabulary(userId, language);
         const filter = route.params?.filter;
         const entries =
-          filter === "Learning"
+          filter === "Due"
+            ? buildReviewQueue(allEntries)
+            : filter === "Learning"
             ? allEntries.filter((entry) => entry.statusLevel < 4)
             : filter === "Mastered"
               ? allEntries.filter((entry) => entry.statusLevel === 4)
@@ -220,14 +224,31 @@ export default function FlashcardsScreen({ navigation, route }) {
         ),
       );
 
-      updateVocabularyStatus(
+      // Every swipe is a recall attempt: right means remembered, left means
+      // not yet. The backend moves the word's next review date accordingly.
+      reviewVocabularyWord(
         userIdRef.current,
         currentEntry.word,
-        nextStatusLevel,
+        swipeDirection > 0,
+        localDateString(),
         languageRef.current,
-      ).catch(
+      ).then(
+        (reviewed) => {
+          setVocabulary((entries) =>
+            entries.map((vocabularyEntry) =>
+              vocabularyEntry.word === currentEntry.word
+                ? {
+                    ...vocabularyEntry,
+                    statusLevel: reviewed.statusLevel,
+                    nextReviewOn: reviewed.nextReviewOn,
+                    reviewIntervalDays: reviewed.reviewIntervalDays,
+                  }
+                : vocabularyEntry,
+            ),
+          );
+        },
         (error) => {
-          console.warn("Failed to update vocabulary status:", error);
+          console.warn("Failed to record flashcard review:", error);
           setVocabulary((entries) =>
             entries.map((vocabularyEntry) =>
               vocabularyEntry.word === currentEntry.word &&
@@ -352,6 +373,10 @@ export default function FlashcardsScreen({ navigation, route }) {
   ).current;
 
   const entry = vocabulary[currentIndex];
+  const isReviewSession = route.params?.filter === "Due";
+  const completionMessage = isReviewSession
+    ? "That's today's review done. Words you missed will be back tomorrow."
+    : "Now let's try some practice questions in Learn.";
   const learnedCount = vocabulary.filter(
     (vocabularyEntry) => vocabularyEntry.statusLevel === 4,
   ).length;
@@ -446,7 +471,7 @@ export default function FlashcardsScreen({ navigation, route }) {
     try {
       await Speech.stop();
       Speech.speak(isEnglishFace ? backText : entry.word, {
-        language: isEnglishFace ? "en-US" : languageRef.current === "Japanese" ? "ja-JP" : "zh-CN",
+        language: isEnglishFace ? "en-US" : speechLanguage(languageRef.current),
         onError: (error) =>
           console.warn("Failed to read flashcard aloud:", error),
       });
@@ -563,7 +588,7 @@ export default function FlashcardsScreen({ navigation, route }) {
 
     try {
       Speech.speak(card.word, {
-        language: languageRef.current === "Japanese" ? "ja-JP" : "zh-CN",
+        language: speechLanguage(languageRef.current),
         onDone: readDefinitions,
         onError: (error) => {
           console.warn("Failed to read flashcard word aloud:", error);
@@ -773,7 +798,9 @@ export default function FlashcardsScreen({ navigation, route }) {
           <Text style={styles.error}>{errorMessage}</Text>
         ) : !entry ? (
           <Text style={[styles.message, { color: theme.colors.textSecondary }]}>
-            No vocabulary to review yet.
+            {isReviewSession
+              ? "Nothing due today. Come back tomorrow for your next review!"
+              : "No vocabulary to review yet."}
           </Text>
         ) : (
           <>
@@ -906,7 +933,7 @@ export default function FlashcardsScreen({ navigation, route }) {
                   },
                 ]}
                 accessibilityRole="summary"
-                accessibilityLabel="Nice work! Now let's try some practice questions in Learn."
+                accessibilityLabel={`Nice work! ${completionMessage}`}
               >
                 <Text
                   style={[
@@ -922,7 +949,7 @@ export default function FlashcardsScreen({ navigation, route }) {
                     { color: theme.colors.text },
                   ]}
                 >
-                  Now let&apos;s try some practice questions in Learn.
+                  {completionMessage}
                 </Text>
               </View>
             ) : (

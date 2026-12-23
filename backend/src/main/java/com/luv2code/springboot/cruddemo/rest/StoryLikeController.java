@@ -2,7 +2,9 @@ package com.luv2code.springboot.cruddemo.rest;
 
 import com.luv2code.springboot.cruddemo.dto.StoryLikeDto;
 import com.luv2code.springboot.cruddemo.dto.StoryLikeResponse;
+import com.luv2code.springboot.cruddemo.security.CurrentUser;
 import com.luv2code.springboot.cruddemo.service.StoryLikeService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -28,7 +30,11 @@ public class StoryLikeController {
     @PutMapping("/story-like")
     public ResponseEntity<StoryLikeResponse> update(
             @RequestBody StoryLikeDto storyLikeDto,
-            @RequestParam(name = "language", required = false) String language){
+            @RequestParam(name = "language", required = false) String language,
+            HttpServletRequest request){
+        if (storyLikeDto != null) {
+            storyLikeDto.setUserId(CurrentUser.requireDbUserId(request));
+        }
         StoryLikeResponse storyLike = storyLikeService.update(storyLikeDto, language);
         return ResponseEntity.ok(storyLike);
     }

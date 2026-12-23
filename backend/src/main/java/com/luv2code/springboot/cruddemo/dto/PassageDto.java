@@ -9,6 +9,16 @@ public class PassageDto {
     private String imageUrl;
     private String sourceUrl;
     private Integer userId;
+    // Chinese, Japanese or Korean; Chinese when omitted (older clients).
+    private String language;
+
+    public String getLanguage() {
+        return language;
+    }
+
+    public void setLanguage(String language) {
+        this.language = language;
+    }
 
     public String getSourceUrl() {
         return sourceUrl;

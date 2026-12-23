@@ -19,6 +19,8 @@ import * as Speech from "expo-speech";
 import {
   getMandarinWordDefinition,
   getJapaneseWordDefinition,
+  getKoreanWordDefinition,
+  speechLanguage,
   getUserProfileByFirebaseUid,
   getUserSettings,
   getUserVocabulary,
@@ -177,7 +179,11 @@ export default function MyVocabularyScreen({ navigation, route }) {
         ? { definitions: (await getJapaneseWordDefinition(currentWord)).entries.flatMap(
             (entry) => entry.senses.map((sense) => sense.meanings.join("; ")),
           ) }
-        : await getMandarinWordDefinition(currentWord);
+        : language === "Korean"
+          ? { definitions: (await getKoreanWordDefinition(currentWord)).entries.flatMap(
+              (entry) => entry.definitions,
+            ) }
+          : await getMandarinWordDefinition(currentWord);
       const activeWord =
         filteredVocabularyRef.current[cardIndexRef.current]?.word;
       if (activeWord === currentWord) setCardDefinition(definition);
@@ -239,7 +245,7 @@ export default function MyVocabularyScreen({ navigation, route }) {
     try {
       await Speech.stop();
       Speech.speak(entry.word, {
-        language: language === "Japanese" ? "ja-JP" : "zh-CN",
+        language: speechLanguage(language),
         onDone: () =>
           Speech.speak(definitions, {
             language: "en-US",

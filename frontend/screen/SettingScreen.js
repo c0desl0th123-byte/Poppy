@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { StackActions, useFocusEffect } from "@react-navigation/native";
 import {
+  Alert,
+  Modal,
+  Pressable,
   SafeAreaView,
   ScrollView,
   StyleSheet,
@@ -11,6 +14,7 @@ import {
   View,
   Image,
   ImageBackground,
+  Linking,
 } from "react-native";
 import {
   getUserProfileByFirebaseUid,
@@ -19,9 +23,23 @@ import {
 } from "../util/http";
 import { useAuth } from "../context/AuthContext";
 import { usePodcastPlayback } from "../components/PodcastPlaybackContext";
+import ReminderTimePicker from "../components/ReminderTimePicker";
 import { useTheme } from "../theme/ThemeContext";
 import { getProfilePictureSource } from "../util/profilePictures";
 import { openPrivacyPolicy } from "../util/privacyPolicy";
+import {
+  canManageSubscription,
+  manageSubscription,
+} from "../util/purchases";
+import {
+  DEFAULT_REMINDER_TIME,
+  formatReminderTime,
+  getPracticeReminderTime,
+  requestReminderPermission,
+  setPracticeReminderTime,
+  syncPracticeReminder,
+} from "../util/practiceReminder";
+import appConfig from "../app.json";
 
 export default function SettingsScreen({ navigation, route }) {
   const { theme, isDarkMode, backendUserId, setDarkMode } = useTheme();
@@ -54,6 +72,14 @@ export default function SettingsScreen({ navigation, route }) {
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState(null);
   const [profilePictureUrl, setProfilePictureUrl] = useState(userSettings?.profilePictureUrl);
+  const [reminderTime, setReminderTime] = useState(DEFAULT_REMINDER_TIME);
+  const [draftReminderTime, setDraftReminderTime] = useState(null);
+  const [isOpeningSubscription, setIsOpeningSubscription] = useState(false);
+  const remindersEnabled = Boolean(settings.practiceRemindersEnabled);
+
+  useEffect(() => {
+    getPracticeReminderTime().then(setReminderTime);
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -89,6 +115,89 @@ export default function SettingsScreen({ navigation, route }) {
     } catch (error) {
       setErrorMessage(error.message);
     }
+  }
+
+  async function handleReminderToggle(enabled) {
+    setErrorMessage(null);
+
+    if (enabled) {
+      try {
+        const permission = await requestReminderPermission();
+        if (permission.status !== "granted") {
+          Alert.alert(
+            "Notifications are turned off",
+            "To receive practice reminders, enable notifications for Poppy in your device settings.",
+            [
+              { text: "Not now", style: "cancel" },
+              {
+                text: "Open Settings",
+                onPress: () => {
+                  Linking.openSettings().catch((error) =>
+                    setErrorMessage(
+                      error.message || "Unable to open notification settings.",
+                    ),
+                  );
+                },
+              },
+            ],
+          );
+          return;
+        }
+      } catch (error) {
+        setErrorMessage(
+          error.message || "Unable to request notification access.",
+        );
+        return;
+      }
+    }
+
+    const updatedSettings = { ...settings, practiceRemindersEnabled: enabled };
+    setLocalSettings(updatedSettings);
+    setSettings(updatedSettings);
+    await syncPracticeReminder(enabled);
+
+    try {
+      await saveUserSettings({
+        user_id: backendUserId ?? settings.user_id,
+        practiceRemindersEnabled: enabled,
+      });
+    } catch (error) {
+      setErrorMessage(error.message);
+    }
+  }
+
+  async function handleManageSubscription() {
+    if (!user?.uid || isOpeningSubscription) return;
+    setIsOpeningSubscription(true);
+    setErrorMessage(null);
+
+    try {
+      const result = await manageSubscription(user.uid);
+      if (result === "promotional") {
+        Alert.alert(
+          "Nothing to manage",
+          "Your premium access was given to you by Poppy, so there's no subscription to change or cancel.",
+        );
+      }
+    } catch (error) {
+      console.warn("Unable to open subscription management:", error);
+      Alert.alert(
+        "Couldn't open subscriptions",
+        error?.message ||
+          "Please try again, or manage your subscription in the Settings app under your Apple ID.",
+      );
+    } finally {
+      setIsOpeningSubscription(false);
+    }
+  }
+
+  async function handleReminderTimeSave() {
+    const time = draftReminderTime;
+    setDraftReminderTime(null);
+    if (!time) return;
+    setReminderTime(time);
+    await setPracticeReminderTime(time);
+    await syncPracticeReminder(remindersEnabled);
   }
 
   async function handleLanguageChange(id, name, flag, nativeLanguage) {
@@ -155,7 +264,7 @@ export default function SettingsScreen({ navigation, route }) {
         )}
         {control ? (
           <View style={styles.controlWrapper}>{control}</View>
-        ) : (
+        ) : !onPress ? null : (
           <Text style={[styles.chevron, { color: CARD_TEXT_MUTED }]}>›</Text>
         )}
       </TouchableOpacity>
@@ -287,9 +396,46 @@ export default function SettingsScreen({ navigation, route }) {
               }
             />
             <View style={styles.divider} />
-            <SettingRow iconName="bell-outline" label="Notifications" />
+            <SettingRow
+              iconName="alarm"
+              label="Practice reminder"
+              control={
+                <View style={styles.switchContainer}>
+                  <Switch
+                    value={remindersEnabled}
+                    onValueChange={handleReminderToggle}
+                    trackColor={{
+                      false: "#D1D5DB",
+                      true: theme.colors.primary,
+                    }}
+                    thumbColor={remindersEnabled ? "#FFFFFF" : "#F3F4F6"}
+                    ios_backgroundColor="#D1D5DB"
+                    accessibilityLabel="Daily practice reminder"
+                  />
+                </View>
+              }
+            />
+            {remindersEnabled ? (
+              <>
+                <View style={styles.divider} />
+                <SettingRow
+                  iconName="clock-outline"
+                  label="Reminder time"
+                  value={formatReminderTime(reminderTime)}
+                  onPress={() => setDraftReminderTime(reminderTime)}
+                />
+              </>
+            ) : null}
             <View style={styles.divider} />
-            <SettingRow iconName="shield-lock-outline" label="Data & Privacy" />
+            <SettingRow
+              iconName="bell-outline"
+              label="Notifications"
+              onPress={() => {
+                Linking.openSettings().catch((error) =>
+                  console.warn("Unable to open notification settings:", error),
+                );
+              }}
+            />
             <View style={styles.divider} />
             <SettingRow
               iconName="file-document-outline"
@@ -303,13 +449,28 @@ export default function SettingsScreen({ navigation, route }) {
               onPress={() => navigation.dispatch(StackActions.popTo("Home", { replayWalkthrough: true }))}
             />
             <View style={styles.divider} />
-            <SettingRow icon="ⓘ" label="About" />
+            <SettingRow
+              icon="ⓘ"
+              label="About"
+              value={`Version ${appConfig.expo.version}`}
+            />
           </View>
 
           <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>
             Account
           </Text>
           <View style={[styles.sectionCard, cardStyle]}>
+            {canManageSubscription ? (
+              <>
+                <SettingRow
+                  iconName="credit-card-outline"
+                  label="Manage subscription"
+                  value={isOpeningSubscription ? "Opening…" : undefined}
+                  onPress={handleManageSubscription}
+                />
+                <View style={styles.divider} />
+              </>
+            ) : null}
             <SettingRow
               icon="⇥"
               label="Sign out"
@@ -350,6 +511,51 @@ export default function SettingsScreen({ navigation, route }) {
           ) : null}
         </ScrollView>
       </SafeAreaView>
+
+      <Modal
+        visible={draftReminderTime !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDraftReminderTime(null)}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={() => setDraftReminderTime(null)}
+          accessibilityLabel="Close reminder time picker"
+        >
+          <Pressable style={[styles.modalCard, cardStyle]}>
+            <Text style={[styles.modalTitle, { color: CARD_TEXT }]}>
+              Remind me every day at
+            </Text>
+            {draftReminderTime ? (
+              <ReminderTimePicker
+                value={draftReminderTime}
+                onChange={setDraftReminderTime}
+              />
+            ) : null}
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalButton}
+                onPress={() => setDraftReminderTime(null)}
+                accessibilityRole="button"
+              >
+                <Text style={[styles.modalButtonText, { color: CARD_TEXT_MUTED }]}>
+                  Cancel
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalButton, styles.modalSaveButton]}
+                onPress={handleReminderTimeSave}
+                accessibilityRole="button"
+              >
+                <Text style={[styles.modalButtonText, { color: "#203B32" }]}>
+                  Save
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </ImageBackground>
   );
 }
@@ -473,4 +679,46 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(128, 128, 128, 0.3)",
   },
   accountError: { marginBottom: 16, fontSize: 13, lineHeight: 19 },
+  modalOverlay: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 24,
+    backgroundColor: "rgba(0, 0, 0, 0.45)",
+  },
+  modalCard: {
+    width: "100%",
+    maxWidth: 380,
+    borderRadius: 20,
+    padding: 18,
+  },
+  modalTitle: {
+    marginBottom: 12,
+    fontSize: 18,
+    fontWeight: "900",
+    textAlign: "center",
+  },
+  modalActions: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 10,
+    marginTop: 16,
+  },
+  modalButton: {
+    minWidth: 88,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 16,
+    borderRadius: 14,
+  },
+  modalSaveButton: {
+    backgroundColor: "#FFD044",
+    borderBottomWidth: 3,
+    borderBottomColor: "#DFAE24",
+  },
+  modalButtonText: {
+    fontSize: 16,
+    fontWeight: "800",
+  },
 });

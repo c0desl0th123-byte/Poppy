@@ -16,15 +16,19 @@ import {
 } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import {
+  getActivitySummary,
   getLastReadPassageByUserId,
   getRandomQuote,
   getTodayCompletedCount,
-  getUserProfileByFirebaseUid,
   getUserVocabulary,
   getUserSettings,
   recordLoginStreak,
   vocabularyLanguage,
 } from "../util/http";
+import { ensureUserProfile } from "../util/userProfile";
+import { syncPracticeReminder } from "../util/practiceReminder";
+import { countDue, localDateString } from "../util/reviewQueue";
+import { noteStreak } from "../util/reviewPrompt";
 import {
   useCallback,
   useContext,
@@ -48,10 +52,44 @@ import {
 } from "../context/HomeWalkthroughContext";
 
 const fallbackPassageImages = [
-  require("../assets/images/masot/poppy_superman.png"),
-  require("../assets/images/masot/poppy_wonderwoman.png"),
-  require("../assets/images/masot/poppy_batman.png"),
+  require("../assets/images/masot/poppy_passingexam.png"),
+  require("../assets/images/masot/poppy_trophy.png"),
+  require("../assets/images/masot/poppy_music.png"),
 ];
+
+function GoalRow({ label, value, percent, color }) {
+  return (
+    <View
+      style={styles.goalRow}
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={`${label.replace(/^\S+\s/, "")} goal`}
+      accessibilityValue={{ min: 0, max: 100, now: percent, text: value }}
+    >
+      <View style={styles.goalRowHeader}>
+        <Text style={styles.goalRowLabel}>{label}</Text>
+        <Text style={styles.goalRowValue}>{value}</Text>
+      </View>
+      <View style={styles.progressBackground}>
+        <View
+          style={[
+            styles.progressFill,
+            { backgroundColor: color, width: `${percent}%` },
+          ]}
+        />
+      </View>
+    </View>
+  );
+}
+
+function WeekStat({ value, label }) {
+  return (
+    <View style={styles.weekStat}>
+      <Text style={styles.weekStatValue}>{value}</Text>
+      <Text style={styles.weekStatLabel}>{label}</Text>
+    </View>
+  );
+}
 
 export default function HomeScreen({ navigation, route }) {
   const { isDarkMode, theme } = useTheme();
@@ -71,8 +109,10 @@ export default function HomeScreen({ navigation, route }) {
       ],
   );
   const [vocabularyCount, setVocabularyCount] = useState(0);
+  const [dueCount, setDueCount] = useState(0);
   const [completedToday, setCompletedToday] = useState(0);
   const [loginStreak, setLoginStreak] = useState(0);
+  const [activity, setActivity] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState(null);
   const [profileLoadFailed, setProfileLoadFailed] = useState(false);
@@ -81,6 +121,17 @@ export default function HomeScreen({ navigation, route }) {
   const goalPercent =
     dailyGoal > 0
       ? Math.min(100, Math.round((completedToday / dailyGoal) * 100))
+      : 0;
+  const dailyListeningGoal = settings?.dailyListeningGoal ?? 0;
+  const listenedMinutesToday = Math.floor(
+    (activity?.listeningSecondsToday ?? 0) / 60,
+  );
+  const listeningPercent =
+    dailyListeningGoal > 0
+      ? Math.min(
+          100,
+          Math.round((listenedMinutesToday / dailyListeningGoal) * 100),
+        )
       : 0;
   const profileIdRef = useRef(null);
   const lastReadRequestRef = useRef(0);
@@ -229,9 +280,9 @@ export default function HomeScreen({ navigation, route }) {
       setIsLoading(true);
 
       const userSettings = await getUserSettings(userId);
-      console.log(userSettings);
       setSettings(userSettings);
       setProfileLoadFailed(false);
+      void syncPracticeReminder(userSettings?.practiceRemindersEnabled);
       return userSettings;
     } catch (error) {
       setErrorMessage(error.message);
@@ -273,10 +324,20 @@ export default function HomeScreen({ navigation, route }) {
     }
   }
 
+  async function fetchActivity(userId) {
+    try {
+      setActivity(await getActivitySummary(userId, localDateString()));
+    } catch (error) {
+      // The summary is a nice-to-have; keep Home usable without it.
+      console.warn("Unable to load activity summary:", error);
+    }
+  }
+
   async function fetchLoginStreak(firebaseUid) {
     try {
       const streak = await recordLoginStreak(firebaseUid);
       setLoginStreak(streak.currentStreak);
+      noteStreak(streak.currentStreak);
     } catch (error) {
       setErrorMessage(error.message);
     }
@@ -289,6 +350,7 @@ export default function HomeScreen({ navigation, route }) {
         vocabularyLanguage(userSettings),
       );
       setVocabularyCount(Array.isArray(vocabulary) ? vocabulary.length : 0);
+      setDueCount(countDue(vocabulary));
     } catch (error) {
       setErrorMessage(error.message);
     }
@@ -300,7 +362,7 @@ export default function HomeScreen({ navigation, route }) {
 
     async function loadUserData() {
       try {
-        const profile = await getUserProfileByFirebaseUid(user.uid);
+        const profile = await ensureUserProfile(user);
 
         if (!active) return;
         if (!profile?.id) {
@@ -310,6 +372,7 @@ export default function HomeScreen({ navigation, route }) {
         profileIdRef.current = profile.id;
         fetchSettingsAndHomeData(profile.id);
         fetchCompletedToday(profile.id);
+        fetchActivity(profile.id);
         fetchLoginStreak(user.uid);
       } catch (error) {
         if (!active) return;
@@ -330,6 +393,7 @@ export default function HomeScreen({ navigation, route }) {
       if (profileIdRef.current) {
         fetchSettingsAndHomeData(profileIdRef.current);
         fetchCompletedToday(profileIdRef.current);
+        fetchActivity(profileIdRef.current);
       }
     }, []),
   );
@@ -452,15 +516,9 @@ export default function HomeScreen({ navigation, route }) {
                       resizeMode="contain"
                       accessibilityLabel="Daily goal target"
                     />
-                    <View>
-                      <Text style={[styles.goalTitle, { color: "#000000" }]}>
-                        Daily Goal
-                      </Text>
-
-                      <Text style={[styles.goalProgress, { color: "#000000" }]}>
-                        {completedToday} / {dailyGoal} passages
-                      </Text>
-                    </View>
+                    <Text style={[styles.goalTitle, { color: "#000000" }]}>
+                      Daily Goal
+                    </Text>
                   </View>
 
                   <View style={styles.streakHeader}>
@@ -471,29 +529,53 @@ export default function HomeScreen({ navigation, route }) {
                   </View>
                 </View>
 
-                <View style={styles.progressBackground}>
-                  <View
-                    style={[
-                      styles.progressFill,
-                      {
-                        backgroundColor: theme.colors.primary,
-                        width: `${goalPercent}%`,
-                      },
-                    ]}
+                <GoalRow
+                  label="📖 Reading"
+                  value={`${completedToday} / ${dailyGoal} passages`}
+                  percent={goalPercent}
+                  color={theme.colors.primary}
+                />
+                {dailyListeningGoal > 0 ? (
+                  <GoalRow
+                    label="🎧 Listening"
+                    value={`${listenedMinutesToday} / ${dailyListeningGoal} min`}
+                    percent={listeningPercent}
+                    color={theme.colors.primary}
                   />
-                </View>
-
-                <View style={styles.streakRow}>
-                  <Text
-                    style={[
-                      styles.progressPercent,
-                      { color: theme.colors.primary },
-                    ]}
-                  >
-                    {goalPercent}%
-                  </Text>
-                </View>
+                ) : null}
               </View>
+
+              {activity ? (
+                <View
+                  style={[
+                    styles.weekCard,
+                    { backgroundColor: isDarkMode ? "#f0e6d8" : "#FFF4E6" },
+                  ]}
+                  accessible
+                  accessibilityLabel={
+                    `Last 7 days: ${activity.storiesFinished} stories finished, ` +
+                    `${Math.floor(activity.listeningSeconds / 60)} minutes listened, ` +
+                    `${activity.wordsLearned} words learned, ${activity.newWords} new words.`
+                  }
+                >
+                  <Text style={styles.weekTitle}>Your last 7 days</Text>
+                  <View style={styles.weekGrid}>
+                    <WeekStat
+                      value={activity.storiesFinished}
+                      label="stories finished"
+                    />
+                    <WeekStat
+                      value={Math.floor(activity.listeningSeconds / 60)}
+                      label="minutes listened"
+                    />
+                    <WeekStat
+                      value={activity.wordsLearned}
+                      label="words learned"
+                    />
+                    <WeekStat value={activity.newWords} label="new words" />
+                  </View>
+                </View>
+              ) : null}
 
               {/* Language selector */}
 
@@ -664,7 +746,18 @@ export default function HomeScreen({ navigation, route }) {
                       styles.quickCardCentered,
                       { backgroundColor: "#DDB8F3" },
                     ]}
-                    onPress={() => navigation.navigate("Flashcards")}
+                    onPress={() =>
+                      navigation.navigate(
+                        "Flashcards",
+                        dueCount > 0 ? { filter: "Due" } : undefined,
+                      )
+                    }
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      dueCount > 0
+                        ? `Flashcards, ${dueCount} ${dueCount === 1 ? "word" : "words"} due today`
+                        : "Flashcards"
+                    }
                   >
                     <View style={styles.quickTitleRow}>
                       <Image
@@ -683,9 +776,15 @@ export default function HomeScreen({ navigation, route }) {
                         >
                           Flashcards
                         </Text>
-                        {/* <Text style={[styles.quickSubtitle, { color: "#231e1e" }]}>
-                    12 due
-                  </Text> */}
+                        {vocabularyCount > 0 ? (
+                          <Text
+                            style={[styles.quickSubtitle, { color: "#000000" }]}
+                          >
+                            {dueCount > 0
+                              ? `${dueCount} due today`
+                              : "All caught up"}
+                          </Text>
+                        ) : null}
                       </View>
                     </View>
                   </WalkthroughTouchable>
@@ -731,39 +830,12 @@ export default function HomeScreen({ navigation, route }) {
                       <Text style={styles.quickTitleEmoji}>🎙️</Text>
                       <View style={styles.quickTextBlock}>
                         <Text style={[styles.quickTitle, { color: "#000000" }]}>
-                          Podcast (Beta)
+                          Podcast
                         </Text>
                         <Text
                           style={[styles.quickSubtitle, { color: "#000000" }]}
                         >
                           Listen and learn
-                        </Text>
-                      </View>
-                    </View>
-                  </WalkthroughTouchable>
-                </WalkthroughStep>
-                <WalkthroughStep name="podcast">
-                  <WalkthroughTouchable
-                    onLayout={track("podcast", "grid")}
-                    style={[
-                      styles.quickCard,
-                      styles.quickCardCentered,
-                      { backgroundColor: "#FDA96C" },
-                    ]}
-                    onPress={() => navigation.navigate("GameSelection")}
-                    accessibilityRole="button"
-                    accessibilityLabel="Open game list"
-                  >
-                    <View style={styles.quickTitleRow}>
-                      <Text style={styles.quickTitleEmoji}>🎙️</Text>
-                      <View style={styles.quickTextBlock}>
-                        <Text style={[styles.quickTitle, { color: "#000000" }]}>
-                          Games (Beta)
-                        </Text>
-                        <Text
-                          style={[styles.quickSubtitle, { color: "#000000" }]}
-                        >
-                          Play and learn
                         </Text>
                       </View>
                     </View>
@@ -959,12 +1031,6 @@ const styles = StyleSheet.create({
     fontWeight: "900",
   },
 
-  goalProgress: {
-    marginTop: 5,
-    color: "#6B7280",
-    fontSize: 16,
-    fontWeight: "600",
-  },
 
   streakHeader: {
     flexDirection: "row",
@@ -982,7 +1048,67 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: "#DDD4C4",
     overflow: "hidden",
-    marginTop: 16,
+    marginTop: 8,
+  },
+
+  goalRow: {
+    marginTop: 14,
+  },
+
+  goalRowHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "baseline",
+  },
+
+  goalRowLabel: {
+    color: "#000000",
+    fontSize: 15,
+    fontWeight: "800",
+  },
+
+  goalRowValue: {
+    color: "#4B5563",
+    fontSize: 14,
+    fontWeight: "700",
+  },
+
+  weekCard: {
+    borderRadius: 24,
+    paddingHorizontal: 20,
+    paddingVertical: 18,
+    marginBottom: 16,
+  },
+
+  weekTitle: {
+    color: "#000000",
+    fontSize: 18,
+    fontWeight: "900",
+  },
+
+  weekGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    marginTop: 8,
+    marginHorizontal: -6,
+  },
+
+  weekStat: {
+    width: "50%",
+    paddingHorizontal: 6,
+    paddingVertical: 8,
+  },
+
+  weekStatValue: {
+    color: "#000000",
+    fontSize: 24,
+    fontWeight: "900",
+  },
+
+  weekStatLabel: {
+    color: "#4B5563",
+    fontSize: 13,
+    fontWeight: "700",
   },
 
   progressFill: {
@@ -991,11 +1117,6 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
 
-  streakRow: {
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    marginTop: 8,
-  },
 
   streak: {
     fontSize: 14,
@@ -1003,10 +1124,6 @@ const styles = StyleSheet.create({
     color: "#4B5563",
   },
 
-  progressPercent: {
-    fontSize: 13,
-    fontWeight: "800",
-  },
 
   languageSelector: {
     minHeight: 62,
